@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, matchPath } from 'react-router-dom'
 import { Outlet } from 'react-router-dom'
 import { supabase } from '../api/supabase'
 import { useState, useEffect } from 'react'
@@ -15,6 +15,8 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { useOnlineStatus } from '../hooks/useOnlineStatus'
 import { useNetwork } from '../context/NetworkContext'
+import ScrollFab from '../components/ScrollFab'
+
 
 function Layout() {
   const location = useLocation()
@@ -108,6 +110,17 @@ useEffect(() => {
 })
 }, [])
 */
+
+const scrollFabRoutes = [
+  '/roster/:id',                  // RosterDetail
+  '/tasks/:id',                   // TaskDetail + MultiItemTaskDetail
+  '/tasks/:id/courses',           // CourseStatsList
+  '/tasks/:id/courses/:itemId'    // CourseDetail
+]
+
+const showScrollFab =
+  location.pathname !== '/tasks/new' && // :id would otherwise match "new"
+  scrollFabRoutes.some(route => matchPath(route, location.pathname))
 
   const shallowRoutes = ['/', '/roster', '/menu']
   const isShallowRoute = shallowRoutes.includes(location.pathname)
@@ -268,7 +281,7 @@ useEffect(() => {
         </div>
         )}
       </div>
-
+        {showScrollFab && <ScrollFab key={location.pathname} />}
     </div>
   )
 }

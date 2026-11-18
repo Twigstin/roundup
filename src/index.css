@@ -3974,3 +3974,46 @@ button:not(.input-clear-btn):active {
   background: #ccc;
   color: #333;
 }
+
+
+.scroll-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 24px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: none;
+  background: #111;
+  color: #fff;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  z-index: 90;
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.scroll-fab-visible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+/* On shallow routes the floating bottom nav is showing, so clear it */
+.scroll-fab-lifted {
+  bottom: 96px;
+}
+
+@media (min-width: 768px) {
+  .scroll-fab,
+  .scroll-fab-lifted {
+    bottom: 24px;
+    right: 24px;
+  }
+}
