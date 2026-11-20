@@ -171,6 +171,21 @@ export const deleteStudent = async (studentId, classListId = null) => {
   await setRosterUpdatedAt('removed', classListId)
 }
 
+export const deleteStudents = async (studentIds, classListId = null) => {
+  if (!studentIds.length) return
+  const userId = await getUserId()
+  const CHUNK = 100 // keeps the .in() URL short on big rosters
+  for (let i = 0; i < studentIds.length; i += CHUNK) {
+    const { error } = await supabase
+      .from('students')
+      .delete()
+      .in('id', studentIds.slice(i, i + CHUNK))
+      .eq('user_id', userId)
+    if (error) throw error
+  }
+  await setRosterUpdatedAt('removed', classListId)
+}
+
 export const clearAllStudents = async () => {
   const userId = await getUserId()
   const { error } = await supabase

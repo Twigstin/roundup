@@ -4017,3 +4017,301 @@ button:not(.input-clear-btn):active {
     right: 24px;
   }
 }
+
+/* ── Roster student list (RosterDetail only, rs- prefix) ── */
+.rs-header,
+.rs-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr) 40px;
+  column-gap: 8px;
+  align-items: center;
+}
+
+.rs-header {
+  padding: 8px 0;
+  font-size: 11px;
+  color: #999;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid #f0f0f0;
+  margin-bottom: 4px;
+}
+
+.rs-row {
+  padding: 12px 0;
+  border-bottom: 1px solid #f5f5f5;
+}
+
+.rs-serial {
+  font-size: 13px;
+  color: #999;
+}
+
+.rs-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rs-name {
+  font-size: 13px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.rs-reg {
+  font-size: 12px;
+  color: #888;
+}
+
+.rs-missing {
+  color: #c0392b;
+  font-size: 11px;
+}
+
+/* Desktop: dedicated reg column, hide the under-name copy */
+.rs-reg-mobile {
+  display: none;
+}
+
+/* Mobile and tablet: serial | name + reg | kebab */
+@media (max-width: 1025px) {
+  .rs-header,
+  .rs-row {
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+  }
+
+  .rs-col-reg {
+    display: none;
+  }
+
+  .rs-reg-mobile {
+    display: block;
+  }
+}
+
+/* Kebab (new selectors only) */
+.row-menu {
+  justify-self: end;
+}
+
+.row-menu .kebab-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+.row-menu .kebab-menu {
+  min-width: 150px;
+}
+
+.row-menu .kebab-menu-item {
+  white-space: nowrap;
+}
+
+.kebab-menu-up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+
+/* ── Roster selection mode ─────────────────────────────────
+   Paste at the very END of index.css so these win over earlier rules. */
+
+/* One layout at every width: search on its own row, Sort + Select under it */
+#list-row-align #input-wrapper {
+  width: 100%;
+}
+
+.select-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 15px;
+  border: 1px solid #ddd;
+  background: #fff;
+  color: #111;
+  font-size: 13px;
+  font-family: 'inter', sans-serif;
+  cursor: pointer;
+}
+
+.select-mode-btn:hover {
+  background: #f5f5f5;
+}
+
+.select-mode-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Sticky top bar: Select all | n selected | (Delete) Done */
+.sel-bar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  margin: -24px -24px 16px;
+  padding: 8px 24px;
+  background: #fff;
+  border-bottom: 1px solid #f0f0f0;
+  border-radius: 12px 12px 0 0;
+}
+
+.sel-bar-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  min-height: 40px;
+  padding: 0 4px;
+  font-size: 14px;
+  color: #111;
+  font-family: 'montserrat-regular', sans-serif;
+  white-space: nowrap;
+}
+
+.sel-bar-btn:disabled {
+  color: #bbb;
+  cursor: default;
+}
+
+.sel-bar-select {
+  justify-self: start;
+  padding-left: 0;
+}
+
+.sel-bar-count {
+  font-size: 13px;
+  color: #555;
+  text-align: center;
+  white-space: nowrap;
+  font-family: 'montserrat-regular', sans-serif;
+}
+
+.sel-bar-right {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sel-bar-done {
+  font-family: 'montserrat-bold', sans-serif;
+  padding-right: 0;
+}
+
+/* Delete button (used in the top bar on desktop and the bottom bar on mobile) */
+.sel-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 20px;
+  background: #c0392b;
+  color: #fff;
+  border: none;
+  border-radius: 15px;
+  font-size: 14px;
+  font-family: 'inter', sans-serif;
+  cursor: pointer;
+}
+
+.sel-delete-btn:hover:not(:disabled) {
+  background: #a93226;
+}
+
+.sel-delete-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sel-delete-top {
+  display: none;
+  padding: 8px 14px;
+  font-size: 13px;
+  border-radius: 12px;
+}
+
+/* Mobile bottom bar. The page already has 96px bottom padding on mobile, so the last rows stay reachable. */
+.sel-bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 110;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: #fff;
+  border-top: 1px solid #e5e5e5;
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.06);
+}
+
+.sel-bottom-bar .sel-delete-btn {
+  width: 100%;
+}
+
+@media (min-width: 768px) {
+  .sel-delete-top {
+    display: inline-flex;
+  }
+
+  .sel-bottom-bar {
+    display: none;
+  }
+}
+
+/* Selectable rows */
+.rs-row-selectable {
+  margin: 0 -8px;
+  padding-left: 8px;
+  padding-right: 8px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.12s;
+}
+
+.rs-row-selectable:hover {
+  background: #fafafa;
+}
+
+.rs-row-selected,
+.rs-row-selected:hover {
+  background: #f0f0f0;
+}
+
+.rs-row-selectable:focus-visible {
+  outline: 2px solid #111;
+  outline-offset: -2px;
+}
+
+/* Round checkbox that takes the kebab's 40px grid slot (no layout shift) */
+.rs-check {
+  justify-self: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid #ccc;
+  background: #fff;
+  color: #fff;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.rs-check-on {
+  background: #111;
+  border-color: #111;
+}
+
+/* RosterDetail adds this class to <body> while selecting */
+body.selection-mode .scroll-fab {
+  display: none;
+}
