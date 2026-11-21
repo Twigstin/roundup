@@ -3,9 +3,11 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Spinner from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faChevronRight, faUserPlus, faCircleInfo, faArrowRight, faCirclePlay, faHeadset, faPeopleGroup, faRightFromBracket, faUserCog } from '@fortawesome/free-solid-svg-icons'
+import { faChevronRight, faUserPlus, faCircleInfo, faArrowRight, faCirclePlay, faHeadset, faPeopleGroup, faRightFromBracket, faUserCog, faMobileScreenButton } from '@fortawesome/free-solid-svg-icons'
 import Tour from '../components/Tour'
 import ConfirmModal from '../components/ConfirmModal'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
 
 function Menu() {
   const [user, setUser] = useState(null)
@@ -13,6 +15,7 @@ function Menu() {
   const [loading, setLoading] = useState(true)
   const [loggingOut, setLoggingOut] = useState(false)
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
+  const [hapticsOn, setHapticsOn] = useState(() => haptic.isEnabled())
 
   const navigate = useNavigate()
 
@@ -44,8 +47,22 @@ function Menu() {
 
   const handleLogout = async () => {
     setLoggingOut(true)
-    await supabase.auth.signOut()
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) throw error
+    } catch (e) {
+      console.error('Logout failed:', e)
+      notify.error("Couldn't log out. Please try again.")
+    }
     setLoggingOut(false)
+  }
+
+  const toggleHaptics = () => {
+    const next = !hapticsOn
+    haptic.setEnabled(next)
+    setHapticsOn(next)
+    // Give a sample so they feel what they just turned on
+    if (next) haptic.success()
   }
 
   const displayName = profile.firstName && profile.lastName
@@ -179,6 +196,33 @@ function Menu() {
           </div>
         </div>
       </div>
+
+      {/* Preferences: only shown on devices that can vibrate (Android) */}
+      {haptic.isSupported() && (
+        <div className="menu-section">
+          <p className="menu-section-label">Preferences</p>
+          <div className="menu-list">
+            <div className="menu-list-item" onClick={toggleHaptics}>
+              <span className="menu-list-item-label">
+                <span style={{ marginRight: '10px' }}>
+                  <FontAwesomeIcon icon={faMobileScreenButton} style={{ color: '#111' }} />
+                </span>
+                Vibration feedback
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hapticsOn}
+                aria-label="Vibration feedback"
+                className={`menu-switch ${hapticsOn ? 'menu-switch-on' : ''}`}
+                onClick={(e) => { e.stopPropagation(); toggleHaptics() }}
+              >
+                <span className="menu-switch-knob" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Account section */}
       <div className="menu-section">

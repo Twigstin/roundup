@@ -6,6 +6,8 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faCopy, faCheck } from '@fortawesome/free-solid-svg-icons'
 import { faWhatsapp } from '@fortawesome/free-brands-svg-icons'
 import { InviteSkeleton } from '../components/Skeleton'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
 
 function Invite() {
   const [userId, setUserId] = useState('')
@@ -28,10 +30,17 @@ function Invite() {
 
   const inviteLink = `https://getroundup.app?ref=${userId}`
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(inviteLink)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteLink)
+      // The button already flips to "Copied!", so a pulse is enough here
+      haptic.success()
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch (e) {
+      console.error('Copy failed:', e)
+      notify.error("Couldn't copy the link. Select it and copy manually.")
+    }
   }
 
   const handleWhatsApp = () => {

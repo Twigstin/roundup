@@ -1,4 +1,3 @@
-import { useState, useEffect } from 'react'
 import { Link, useParams, useLocation } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faSearch, faXmark, faDownload } from '@fortawesome/free-solid-svg-icons'
@@ -7,6 +6,8 @@ import { TaskDetailSkeleton } from '../components/Skeleton'
 import Spinner from '../components/Spinner'
 import { supabase } from '../api/supabase'
 import Tour from '../components/Tour'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
 
 function CourseDetail() {
   const { id, itemId } = useParams()
@@ -127,6 +128,7 @@ const openExportModal = () => {
   // ─── Optimistic toggle paid ────────────────────────────────────────────────
   const handleTogglePaid = async (student) => {
   const existingEntry = getEntryForStudent(student)
+  haptic.tap()
 
   if (existingEntry) {
     setItemEntries(prev => prev.filter(e => e.id !== existingEntry.id))
@@ -137,6 +139,8 @@ const openExportModal = () => {
     } catch (e) {
       console.error('Failed to remove entry:', e)
       setItemEntries(prev => [...prev, existingEntry])
+      // Fixed id so a burst of failures (e.g. offline) shows one toast, not a stack
+      notify.error("Couldn't save that change. It was undone.", { id: 'item-entry-failed' })
     }
   } else {
     const newEntry = {
@@ -165,6 +169,7 @@ const openExportModal = () => {
     } catch (e2) {
       console.error('Retry also failed:', e2)
       setItemEntries(prev => prev.filter(e => e.id !== newEntry.id))
+      notify.error("Couldn't save that change. It was undone.", { id: 'item-entry-failed' })
     } finally {
       setPendingPaidIds(prev => {
         const next = new Set(prev)
@@ -178,15 +183,18 @@ const openExportModal = () => {
   // ─── Optimistic toggle collected ──────────────────────────────────────────
   const handleToggleCollected = async (entry) => {
     const newCollected = !entry.collected
+  haptic.tap()
   setItemEntries(prev => prev.map(e => e.id === entry.id ? { ...e, collected: newCollected } : e))
   try {
     await updateItemEntry(entry.id, { collected: newCollected })
     touchTask(id) // `id` is the task id from useParams here
-  } catch {
+  } catch (err) {
+      console.error('Failed to update collected status:', err)
       // Rollback
       setItemEntries(prev =>
         prev.map(e => e.id === entry.id ? { ...e, collected: entry.collected } : e)
       )
+      notify.error("Couldn't save that change. It was undone.", { id: 'item-entry-failed' })
     }
   }
 
@@ -221,167 +229,173 @@ const openExportModal = () => {
   setIsExportingData(true)
   setShowExportModal(false)
  
-  const XLSX = await import('xlsx-js-style')
+  try {
+    const XLSX = await import('xlsx-js-style')
  
-  // ── Sort ──
-  let sortedStudents = [...filteredStudents]
-  if (exportSortBy === 'az') {
-    sortedStudents.sort((a, b) => a.name.localeCompare(b.name))
-  } else if (exportSortBy === 'recent') {
-    sortedStudents.sort((a, b) => {
-      const ea = itemEntries.find(e => e.student_id === a.id)
-      const eb = itemEntries.find(e => e.student_id === b.id)
-      const ta = ea?.updated_at ? new Date(ea.updated_at).getTime() : 0
-      const tb = eb?.updated_at ? new Date(eb.updated_at).getTime() : 0
-      return tb - ta
-    })
-  }
- 
-  // ── Columns ──
-  const buildColumns = () => {
-    const cols = ['S/N', 'Name', 'Reg Number']
-    if (exportType === 'basic') return cols
-    if (exportType === 'full') return [...cols, 'Paid', 'Collected']
-    // custom
-    if (activeFilter === 'total') {
-      customStatusCols.forEach(key => cols.push(key === 'paid' ? 'Paid' : 'Collected'))
-    } else {
-      cols.push(activeFilter.replace('_', ' '))
-    }
-    return cols
-  }
- 
-  const buildRow = (student, index) => {
-    const entry = getEntryForStudent(student)
-    const isPaid = !!entry
-    const isCollected = entry?.collected || false
-    const fixedReg = regNumberFixes[student.id]
-    const regNumber = fixedReg && fixedReg.trim() !== '' ? fixedReg : (student.reg_number || '')
- 
-    const row = [index + 1, student.name, regNumber]
- 
-    if (exportType === 'basic') return row
-    if (exportType === 'full') return [...row, isPaid ? '✓' : '', isCollected ? '✓' : '']
- 
-    if (activeFilter === 'total') {
-      customStatusCols.forEach(key => {
-        row.push(key === 'paid' ? (isPaid ? '✓' : '') : (isCollected ? '✓' : ''))
+    // ── Sort ──
+    let sortedStudents = [...filteredStudents]
+    if (exportSortBy === 'az') {
+      sortedStudents.sort((a, b) => a.name.localeCompare(b.name))
+    } else if (exportSortBy === 'recent') {
+      sortedStudents.sort((a, b) => {
+        const ea = itemEntries.find(e => e.student_id === a.id)
+        const eb = itemEntries.find(e => e.student_id === b.id)
+        const ta = ea?.updated_at ? new Date(ea.updated_at).getTime() : 0
+        const tb = eb?.updated_at ? new Date(eb.updated_at).getTime() : 0
+        return tb - ta
       })
-    } else {
-      const matches =
-        activeFilter === 'paid' ? isPaid :
-        activeFilter === 'not_paid' ? !isPaid :
-        activeFilter === 'collected' ? isCollected :
-        activeFilter === 'not_collected' ? (isPaid && !isCollected) : false
-      row.push(matches ? '✓' : '')
     }
-    return row
-  }
  
-  const headers = buildColumns()
-  const rows = sortedStudents.map((student, index) => buildRow(student, index))
- 
-  const missingRegNumbers = sortedStudents.filter(s => {
-    const fixed = regNumberFixes[s.id]
-    const reg = fixed && fixed.trim() !== '' ? fixed : (s.reg_number || '')
-    return !reg || reg.trim() === ''
-  })
-  const hasMissingRegNumbers = missingRegNumbers.length > 0
- 
-  // ── Assemble sheet with optional title / date / summary blocks ──
-  const sheetRows = []
- 
-  if (exportTitle.trim() !== '') {
-    sheetRows.push([exportTitle])
-    sheetRows.push([])
-  }
-  if (exportDate) {
-    sheetRows.push([`Generated on ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`])
-    sheetRows.push([])
-  }
- 
-  const headerRowIndex = sheetRows.length
-  sheetRows.push(headers)
-  const dataStartRow = sheetRows.length
-  rows.forEach(r => sheetRows.push(r))
- 
-  if (exportSummary) {
-    sheetRows.push([])
-    sheetRows.push(['Summary'])
-    sheetRows.push(['Total', totalCount])
-    sheetRows.push(['Paid', paidCount])
-    sheetRows.push(['Not paid', notPaidCount])
-    sheetRows.push(['Collected', collectedCount])
-    sheetRows.push(['Not collected', notCollectedCount])
-  }
- 
-  const worksheet = XLSX.utils.aoa_to_sheet(sheetRows)
- 
-  const headerStyle = {
-    font: { bold: true, sz: 11, color: { rgb: 'FFFFFF' } },
-    fill: { patternType: 'solid', fgColor: { rgb: '111111' } },
-    alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
-    border: {
-      top: { style: 'thin', color: { rgb: '000000' } },
-      bottom: { style: 'thin', color: { rgb: '000000' } },
-      left: { style: 'thin', color: { rgb: '000000' } },
-      right: { style: 'thin', color: { rgb: '000000' } }
+    // ── Columns ──
+    const buildColumns = () => {
+      const cols = ['S/N', 'Name', 'Reg Number']
+      if (exportType === 'basic') return cols
+      if (exportType === 'full') return [...cols, 'Paid', 'Collected']
+      // custom
+      if (activeFilter === 'total') {
+        customStatusCols.forEach(key => cols.push(key === 'paid' ? 'Paid' : 'Collected'))
+      } else {
+        cols.push(activeFilter.replace('_', ' '))
+      }
+      return cols
     }
-  }
  
-  const defaultCellStyle = {
-    font: { sz: 10 },
-    alignment: { vertical: 'center', wrapText: true },
-    border: {
-      top: { style: 'thin', color: { rgb: 'D3D3D3' } },
-      bottom: { style: 'thin', color: { rgb: 'D3D3D3' } },
-      left: { style: 'thin', color: { rgb: 'D3D3D3' } },
-      right: { style: 'thin', color: { rgb: 'D3D3D3' } }
+    const buildRow = (student, index) => {
+      const entry = getEntryForStudent(student)
+      const isPaid = !!entry
+      const isCollected = entry?.collected || false
+      const fixedReg = regNumberFixes[student.id]
+      const regNumber = fixedReg && fixedReg.trim() !== '' ? fixedReg : (student.reg_number || '')
+ 
+      const row = [index + 1, student.name, regNumber]
+ 
+      if (exportType === 'basic') return row
+      if (exportType === 'full') return [...row, isPaid ? '✓' : '', isCollected ? '✓' : '']
+ 
+      if (activeFilter === 'total') {
+        customStatusCols.forEach(key => {
+          row.push(key === 'paid' ? (isPaid ? '✓' : '') : (isCollected ? '✓' : ''))
+        })
+      } else {
+        const matches =
+          activeFilter === 'paid' ? isPaid :
+          activeFilter === 'not_paid' ? !isPaid :
+          activeFilter === 'collected' ? isCollected :
+          activeFilter === 'not_collected' ? (isPaid && !isCollected) : false
+        row.push(matches ? '✓' : '')
+      }
+      return row
     }
-  }
  
-  const missingCellStyle = {
-    ...defaultCellStyle,
-    font: { sz: 10, color: { rgb: 'FF0000' }, italic: true },
-    fill: { patternType: 'solid', fgColor: { rgb: 'FFF3F3' } }
-  }
+    const headers = buildColumns()
+    const rows = sortedStudents.map((student, index) => buildRow(student, index))
  
-  for (let C = 0; C < headers.length; C++) {
-    const cellRef = XLSX.utils.encode_cell({ r: headerRowIndex, c: C })
-    if (!worksheet[cellRef]) worksheet[cellRef] = { v: headers[C], t: 's' }
-    worksheet[cellRef].s = headerStyle
-  }
+    const missingRegNumbers = sortedStudents.filter(s => {
+      const fixed = regNumberFixes[s.id]
+      const reg = fixed && fixed.trim() !== '' ? fixed : (s.reg_number || '')
+      return !reg || reg.trim() === ''
+    })
+    const hasMissingRegNumbers = missingRegNumbers.length > 0
  
-  for (let R = 0; R < rows.length; R++) {
+    // ── Assemble sheet with optional title / date / summary blocks ──
+    const sheetRows = []
+ 
+    if (exportTitle.trim() !== '') {
+      sheetRows.push([exportTitle])
+      sheetRows.push([])
+    }
+    if (exportDate) {
+      sheetRows.push([`Generated on ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}`])
+      sheetRows.push([])
+    }
+ 
+    const headerRowIndex = sheetRows.length
+    sheetRows.push(headers)
+    const dataStartRow = sheetRows.length
+    rows.forEach(r => sheetRows.push(r))
+ 
+    if (exportSummary) {
+      sheetRows.push([])
+      sheetRows.push(['Summary'])
+      sheetRows.push(['Total', totalCount])
+      sheetRows.push(['Paid', paidCount])
+      sheetRows.push(['Not paid', notPaidCount])
+      sheetRows.push(['Collected', collectedCount])
+      sheetRows.push(['Not collected', notCollectedCount])
+    }
+ 
+    const worksheet = XLSX.utils.aoa_to_sheet(sheetRows)
+ 
+    const headerStyle = {
+      font: { bold: true, sz: 11, color: { rgb: 'FFFFFF' } },
+      fill: { patternType: 'solid', fgColor: { rgb: '111111' } },
+      alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+      border: {
+        top: { style: 'thin', color: { rgb: '000000' } },
+        bottom: { style: 'thin', color: { rgb: '000000' } },
+        left: { style: 'thin', color: { rgb: '000000' } },
+        right: { style: 'thin', color: { rgb: '000000' } }
+      }
+    }
+ 
+    const defaultCellStyle = {
+      font: { sz: 10 },
+      alignment: { vertical: 'center', wrapText: true },
+      border: {
+        top: { style: 'thin', color: { rgb: 'D3D3D3' } },
+        bottom: { style: 'thin', color: { rgb: 'D3D3D3' } },
+        left: { style: 'thin', color: { rgb: 'D3D3D3' } },
+        right: { style: 'thin', color: { rgb: 'D3D3D3' } }
+      }
+    }
+ 
+    const missingCellStyle = {
+      ...defaultCellStyle,
+      font: { sz: 10, color: { rgb: 'FF0000' }, italic: true },
+      fill: { patternType: 'solid', fgColor: { rgb: 'FFF3F3' } }
+    }
+ 
     for (let C = 0; C < headers.length; C++) {
-      const cellRef = XLSX.utils.encode_cell({ r: dataStartRow + R, c: C })
-      if (!worksheet[cellRef]) worksheet[cellRef] = { v: '', t: 's' }
-      const isMissingReg = C === 2 && (() => {
-        const fixed = regNumberFixes[sortedStudents[R].id]
-        const reg = fixed && fixed.trim() !== '' ? fixed : (sortedStudents[R].reg_number || '')
-        return !reg || reg.trim() === ''
-      })()
-      worksheet[cellRef].s = isMissingReg ? missingCellStyle : defaultCellStyle
+      const cellRef = XLSX.utils.encode_cell({ r: headerRowIndex, c: C })
+      if (!worksheet[cellRef]) worksheet[cellRef] = { v: headers[C], t: 's' }
+      worksheet[cellRef].s = headerStyle
     }
-  }
  
-  worksheet['!cols'] = [{ wch: 5 }, { wch: 40 }, { wch: 20 }, { wch: 15 }, { wch: 15 }]
- 
-  if (hasMissingRegNumbers) {
-    const noteRow = sheetRows.length + 1
-    const noteRef = XLSX.utils.encode_cell({ r: noteRow, c: 0 })
-    worksheet[noteRef] = {
-      v: `Note: ${missingRegNumbers.length} student(s) have missing reg numbers (highlighted in red)`,
-      t: 's',
-      s: { font: { sz: 9, italic: true, color: { rgb: '888888' } } }
+    for (let R = 0; R < rows.length; R++) {
+      for (let C = 0; C < headers.length; C++) {
+        const cellRef = XLSX.utils.encode_cell({ r: dataStartRow + R, c: C })
+        if (!worksheet[cellRef]) worksheet[cellRef] = { v: '', t: 's' }
+        const isMissingReg = C === 2 && (() => {
+          const fixed = regNumberFixes[sortedStudents[R].id]
+          const reg = fixed && fixed.trim() !== '' ? fixed : (sortedStudents[R].reg_number || '')
+          return !reg || reg.trim() === ''
+        })()
+        worksheet[cellRef].s = isMissingReg ? missingCellStyle : defaultCellStyle
+      }
     }
+ 
+    worksheet['!cols'] = [{ wch: 5 }, { wch: 40 }, { wch: 20 }, { wch: 15 }, { wch: 15 }]
+ 
+    if (hasMissingRegNumbers) {
+      const noteRow = sheetRows.length + 1
+      const noteRef = XLSX.utils.encode_cell({ r: noteRow, c: 0 })
+      worksheet[noteRef] = {
+        v: `Note: ${missingRegNumbers.length} student(s) have missing reg numbers (highlighted in red)`,
+        t: 's',
+        s: { font: { sz: 9, italic: true, color: { rgb: '888888' } } }
+      }
+    }
+ 
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, (taskItem?.name || 'Course').substring(0, 31))
+    XLSX.writeFile(workbook, `${(exportTitle || taskItem?.name || 'course').replace(/\s+/g, '_')}_export.xlsx`)
+    notify.success('Export downloaded')
+  } catch (e) {
+    console.error('Export failed:', e)
+    notify.error("Couldn't export the file. Please try again.")
+  } finally {
+    setIsExportingData(false)
   }
- 
-  const workbook = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(workbook, worksheet, (taskItem?.name || 'Course').substring(0, 31))
-  XLSX.writeFile(workbook, `${(exportTitle || taskItem?.name || 'course').replace(/\s+/g, '_')}_export.xlsx`)
- 
-  setIsExportingData(false)
 }
 
   if (loading) return <TaskDetailSkeleton />

@@ -4315,3 +4315,86 @@ button:not(.input-clear-btn):active {
 body.selection-mode .scroll-fab {
   display: none;
 }
+
+
+
+/* ── Toasts (sonner) ───────────────────────────────────────
+   Paste at the very END of index.css. */
+
+/* Thin progress bar used by the import / bulk-delete toasts */
+.toast-progress {
+  width: 100%;
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.toast-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #fff;
+  transition: width 0.2s ease;
+}
+
+/* Icon colors that read well on the dark pill */
+[data-sonner-toast][data-type='success'] [data-icon] {
+  color: #7bd88f;
+}
+
+[data-sonner-toast][data-type='error'] [data-icon] {
+  color: #ff7b6b;
+}
+
+/* Keep toasts clear of the fixed bars on mobile.
+   Sonner positions its container with `bottom`, so we override that directly. */
+@media (max-width: 767px) {
+  /* Floating bottom nav (only exists on /, /roster and /menu) */
+  body:has(.bottom-nav) [data-sonner-toaster][data-y-position='bottom'] {
+    bottom: 96px !important;
+  }
+
+  /* Delete bar while selecting students on the roster details page */
+  body.selection-mode [data-sonner-toaster][data-y-position='bottom'] {
+    bottom: 88px !important;
+  }
+}
+
+
+
+/* ── Menu: vibration feedback switch ───────────────────────
+   Paste at the very END of index.css (after the toasts block). */
+
+.menu-switch {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: #d4d4d4;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.menu-switch-on {
+  background: #111;
+}
+
+.menu-switch-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s ease;
+}
+
+.menu-switch-on .menu-switch-knob {
+  transform: translateX(18px);
+}

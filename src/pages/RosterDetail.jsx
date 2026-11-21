@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, Link, useLocation, useNavigate } from 'react-router-dom'
-import { getStudentsByClassList, buildRecordSignature, createStudent, deleteStudent, deleteStudents, bulkCreateStudents, updateStudent } from '../api/index'
+import { getStudentsByClassList, buildRecordSignature, createStudent, deleteStudent, deleteStudents, bulkCreateStudents, updateStudent, BULK_CHUNK_SIZE } from '../api/index'
 import ConfirmModal from '../components/ConfirmModal'
 import Spinner from '../components/Spinner'
 import { RosterDetailSkeleton } from '../components/Skeleton'
@@ -11,6 +11,8 @@ import { faChevronLeft, faPenToSquare, faSearch, faFileImport, faXmark, faTrashC
 import posthog from 'posthog-js'
 import Tour from '../components/Tour'
 import RowMenu from '../components/RowMenu'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
 
 const isValidRegNumber = (reg) => {
   if (!reg || reg.toString().trim() === '' || reg === '-') return false
@@ -66,7 +68,6 @@ function RosterDetail() {
   const [selectedIds, setSelectedIds] = useState(() => new Set())
   const [showBulkDeleteWarning, setShowBulkDeleteWarning] = useState(false)
   const [bulkDeleting, setBulkDeleting] = useState(false)
-  const [bulkError, setBulkError] = useState('')
 
   const cameFromOnboarding = state?.from === '/' && onboardingActive
   const backTo = cameFromOnboarding ? '/' : (state?.from || '/roster')
@@ -133,12 +134,6 @@ function RosterDetail() {
     const timer = setTimeout(() => setError(''), 4000)
     return () => clearTimeout(timer)
   }, [error])
-
-  useEffect(() => {
-    if (!bulkError) return
-    const timer = setTimeout(() => setBulkError(''), 4000)
-    return () => clearTimeout(timer)
-  }, [bulkError])
 
   useEffect(() => {
     if (students.length === 0 && !loading) {
@@ -247,6 +242,7 @@ function RosterDetail() {
       setSerialNumber('')
       setError('')
       posthog.capture('student_added_manually')
+      notify.success('Student added')
       setAddingStudent(false)
       return true
     } catch (e) {
@@ -371,42 +367,91 @@ function RosterDetail() {
     return { valid, incomplete }
   }
 
+  const importSummary = (total, needReview) =>
+    `${total} student${total !== 1 ? 's' : ''} imported` +
+    (needReview > 0 ? `, ${needReview} need review` : '')
+
+  // Shared by Excel and CSV import. Big files go in chunks so the toast can show real progress.
+  const saveImportedStudents = async (result) => {
+    const toSave = [...result.valid, ...result.incomplete].map(({ _issues, ...s }) => s)
+    const total = toSave.length
+    const needReview = result.incomplete.length
+
+    if (total === 0) {
+      notify.info('No students found in that file')
+      return
+    }
+
+    if (total <= BULK_CHUNK_SIZE) {
+      await notify.run(
+        () => bulkCreateStudents(toSave, id),
+        {
+          loading: `Importing ${total} student${total !== 1 ? 's' : ''}…`,
+          success: () => importSummary(total, needReview),
+          error: "Couldn't import the students."
+        }
+      )
+      return
+    }
+
+    const progress = notify.progress(`Importing ${total} students…`, total)
+    let imported = 0
+    try {
+      await bulkCreateStudents(toSave, id, (n) => {
+        imported = n
+        progress.update(n, `Importing ${n} / ${total}`)
+      })
+      progress.success(importSummary(total, needReview))
+    } catch (e) {
+      console.error(e)
+      progress.error(
+        imported > 0
+          ? `Imported ${imported} of ${total}. Couldn't finish.`
+          : "Couldn't import the students."
+      )
+      // Part of the file may already be saved, so resync the list
+      try {
+        setStudents(await getStudentsByClassList(id))
+      } catch (syncError) {
+        console.error(syncError)
+      }
+    }
+  }
+
   const processExcel = (file) => {
     setImporting(true)
-    setError('')
 
     const reader = new FileReader()
     reader.onload = async (event) => {
-      const data = new Uint8Array(event.target.result)
-      const workbook = XLSX.read(data, { type: 'array' })
-      const sheet = workbook.Sheets[workbook.SheetNames[0]]
-      const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 })
+      try {
+        const data = new Uint8Array(event.target.result)
+        const workbook = XLSX.read(data, { type: 'array' })
+        const sheet = workbook.Sheets[workbook.SheetNames[0]]
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1 })
 
-      if (rows.length < 2) {
-        setError('File appears to be empty')
+        if (rows.length < 2) {
+          notify.error('That file looks empty.')
+          return
+        }
+
+        const result = extractStudents(rows, (row) => row)
+
+        if (!result) {
+          notify.error('The file needs a name column and a reg or matric number column.')
+          return
+        }
+
+        await saveImportedStudents(result)
+      } catch (e) {
+        console.error(e)
+        notify.error("Couldn't read that file. Check the format and try again.")
+      } finally {
         setImporting(false)
-        return
       }
-
-      const result = extractStudents(rows, (row) => row)
-
-      if (!result) {
-        setError('File must have a name column and a reg/matric number column')
-        setImporting(false)
-        return
-      }
-
-      if (result.valid.length > 0) {
-        const toSave = result.valid.map(({ _issues, ...s }) => s)
-        await bulkCreateStudents(toSave, id)
-      }
-
-      if (result.incomplete.length > 0) {
-        const incompleteToSave = result.incomplete.map(({ _issues, ...s }) => s)
-        await bulkCreateStudents(incompleteToSave, id)
-      }
+    }
+    reader.onerror = () => {
+      notify.error("Couldn't read that file.")
       setImporting(false)
-      setError('')
     }
 
     reader.readAsArrayBuffer(file)
@@ -414,36 +459,34 @@ function RosterDetail() {
 
   const processCSV = (file) => {
     setImporting(true)
-    setError('')
 
     const reader = new FileReader()
     reader.onload = async (event) => {
-      const text = event.target.result
-      const lines = text.trim().split('\n')
+      try {
+        const text = event.target.result
+        const lines = text.trim().split('\n')
 
-      const result = extractStudents(
-        lines,
-        (line) => line.split(',').map(c => c.trim())
-      )
+        const result = extractStudents(
+          lines,
+          (line) => line.split(',').map(c => c.trim())
+        )
 
-      if (!result) {
-        setError('CSV must have a name column and a reg/matric number column')
+        if (!result) {
+          notify.error('The CSV needs a name column and a reg or matric number column.')
+          return
+        }
+
+        await saveImportedStudents(result)
+      } catch (e) {
+        console.error(e)
+        notify.error("Couldn't read that file. Check the format and try again.")
+      } finally {
         setImporting(false)
-        return
       }
-
-      if (result.valid.length > 0) {
-        const toSave = result.valid.map(({ _issues, ...s }) => s)
-        await bulkCreateStudents(toSave, id)
-      }
-
-      if (result.incomplete.length > 0) {
-        const incompleteToSave = result.incomplete.map(({ _issues, ...s }) => s)
-        await bulkCreateStudents(incompleteToSave, id)
-      }
-
+    }
+    reader.onerror = () => {
+      notify.error("Couldn't read that file.")
       setImporting(false)
-      setError('')
     }
 
     reader.readAsText(file)
@@ -467,21 +510,30 @@ function RosterDetail() {
   }
 
   const handleConfirmDelete = async () => {
+    const studentId = studentToDelete
     setRemovingStudent(true)
-    await deleteStudent(studentToDelete)
-    setStudents(prev => prev.filter(s => s.id !== studentToDelete))
-    setShowDeleteWarning(false)
-    setStudentToDelete(null)
+
+    const { ok } = await notify.run(() => deleteStudent(studentId), {
+      success: 'Student removed',
+      error: "Couldn't remove the student."
+    })
+
+    if (ok) {
+      setStudents(prev => prev.filter(s => s.id !== studentId))
+      setShowDeleteWarning(false)
+      setStudentToDelete(null)
+    }
+    // On failure the modal stays open so the user can retry
     setRemovingStudent(false)
   }
 
   // ── Selection mode ──────────────────────────────────────────────
 
   const enterSelectionMode = () => {
+    haptic.tap()
     setEditingStudentId(null)
     setEditError('')
     setSelectedIds(new Set())
-    setBulkError('')
     setSelectionMode(true)
   }
 
@@ -489,10 +541,10 @@ function RosterDetail() {
     setSelectionMode(false)
     setSelectedIds(new Set())
     setShowBulkDeleteWarning(false)
-    setBulkError('')
   }
 
   const toggleSelected = (studentId) => {
+    haptic.tap()
     setSelectedIds(prev => {
       const next = new Set(prev)
       if (next.has(studentId)) next.delete(studentId)
@@ -505,25 +557,53 @@ function RosterDetail() {
     const ids = [...selectedIds]
     if (ids.length === 0) return
 
+    const count = ids.length
+    const label = `${count} student${count !== 1 ? 's' : ''}`
     setBulkDeleting(true)
-    try {
-      await deleteStudents(ids, id)
+
+    let ok = false
+
+    if (count > BULK_CHUNK_SIZE) {
+      // Several chunks, so show real progress
+      const progress = notify.progress(`Deleting ${label}…`, count)
+      let deleted = 0
+      try {
+        await deleteStudents(ids, id, (n) => {
+          deleted = n
+          progress.update(n, `Deleting ${n} / ${count}`)
+        })
+        progress.success(`${label} deleted`)
+        ok = true
+      } catch (e) {
+        console.error(e)
+        progress.error(
+          deleted > 0
+            ? `Deleted ${deleted} of ${count}. Couldn't finish.`
+            : "Couldn't delete the selected students."
+        )
+      }
+    } else {
+      const result = await notify.run(() => deleteStudents(ids, id), {
+        success: `${label} deleted`,
+        error: "Couldn't delete the selected students."
+      })
+      ok = result.ok
+    }
+
+    if (ok) {
       const gone = new Set(ids)
       setStudents(prev => prev.filter(s => !gone.has(s.id)))
       exitSelectionMode()
-    } catch (e) {
-      console.error(e)
+    } else {
       setShowBulkDeleteWarning(false)
-      setBulkError('Could not delete the selected students. Please try again.')
       // A chunk may have gone through before the failure, so resync with the server
       try {
         setStudents(await getStudentsByClassList(id))
       } catch (syncError) {
         console.error(syncError)
       }
-    } finally {
-      setBulkDeleting(false)
     }
+    setBulkDeleting(false)
   }
 
   const sortedStudents = [...students].sort((a, b) => {
@@ -555,6 +635,7 @@ function RosterDetail() {
     filteredStudents.length > 0 && filteredStudents.every(s => selectedIds.has(s.id))
 
   const handleSelectAllToggle = () => {
+    haptic.tap()
     setSelectedIds(prev => {
       const next = new Set(prev)
       if (allVisibleSelected) {
@@ -569,7 +650,7 @@ function RosterDetail() {
   const bulkDeleteMessage =
     selectedIds.size === students.length && students.length > 1
       ? `This will permanently delete all ${students.length} students from this list. This action cannot be undone.`
-      : `Are you sure you want to delete ${selectedIds.size} selected student${selectedIds.size !== 1 ? 's' : ''}? This can't be undone, and existing task entries won't be affected.`
+      : `Delete ${selectedIds.size} selected student${selectedIds.size !== 1 ? 's' : ''}? This can't be undone, and existing task entries won't be affected.`
 
   const handleEditClick = (student) => {
     setEditingStudentId(student.id)
@@ -600,14 +681,21 @@ function RosterDetail() {
     }
 
     setSavingStudent(true)
-    const updated = await updateStudent(studentId, {
-      name: editName.trim(),
-      reg_number: editReg.trim(),
-      serial_number: editSerial.trim() || null
-    })
-    setStudents(prev => prev.map(s => s.id === studentId ? { ...s, ...updated } : s))
-    setEditingStudentId(null)
-    setEditError('')
+    const { ok, data: updated } = await notify.run(
+      () => updateStudent(studentId, {
+        name: editName.trim(),
+        reg_number: editReg.trim(),
+        serial_number: editSerial.trim() || null
+      }),
+      { success: 'Student updated', error: "Couldn't save the changes." }
+    )
+
+    // On failure the edit form stays open with the typed values
+    if (ok) {
+      setStudents(prev => prev.map(s => s.id === studentId ? { ...s, ...updated } : s))
+      setEditingStudentId(null)
+      setEditError('')
+    }
     setSavingStudent(false)
   }
 
@@ -751,7 +839,7 @@ function RosterDetail() {
               <button
                 type="button"
                 className="sel-bar-btn sel-bar-done"
-                onClick={exitSelectionMode}
+                onClick={() => { haptic.tap(); exitSelectionMode() }}
               >
                 Done
               </button>
@@ -762,8 +850,6 @@ function RosterDetail() {
             <p>Student list</p>
           </div>
         )}
-
-        {bulkError && <p className="form-error" role="alert">{bulkError}</p>}
 
         {!selectionMode && incompleteStudents.length > 0 && !bannerDismissed && (
           <div className="incomplete-import-banner">

@@ -9,6 +9,8 @@ import { faChevronLeft, faArrowRight, faXmark, faSearch, faPenToSquare, faDownlo
 import { supabase } from '../api/supabase'
 import posthog from 'posthog-js'
 import Tour from '../components/Tour'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
 
 function TaskDetail() {
   const { id } = useParams()
@@ -250,6 +252,7 @@ const handleStatusUpdate = async (entryId, currentStatus) => {
   }
 
   // Update state immediately for instant feedback
+  haptic.tap()
   setEntries(prev =>
     prev.map(e => e.id === entryId ? { ...e, status: newStatus } : e)
   )
@@ -266,22 +269,30 @@ const handleStatusUpdate = async (entryId, currentStatus) => {
       prev.map(e => e.id === entryId ? { ...e, status: currentStatus } : e)
     )
     console.error('Failed to update status:', error)
+    // Fixed id so a burst of failures (e.g. offline) shows one toast, not a stack
+    notify.error("Couldn't save that change. It was undone.", { id: 'entry-update-failed' })
   }
 }
 
 const handleSaveNote = async (entryId) => {
   setIsSavingNote(true)
-  await updateEntry(entryId, {
-    note: noteText,
-    updated_at: new Date().toISOString()
-  })
 
-  setEntries(prev =>
-    prev.map(e => e.id === entryId ? { ...e, note: noteText } : e)
+  const { ok } = await notify.run(
+    () => updateEntry(entryId, {
+      note: noteText,
+      updated_at: new Date().toISOString()
+    }),
+    { success: 'Note saved', error: "Couldn't save the note." }
   )
 
-  setEditingNoteId(null)
-  setNoteText('')
+  // On failure the editor stays open with the text intact so nothing is lost
+  if (ok) {
+    setEntries(prev =>
+      prev.map(e => e.id === entryId ? { ...e, note: noteText } : e)
+    )
+    setEditingNoteId(null)
+    setNoteText('')
+  }
   setIsSavingNote(false)
 }
 
@@ -289,6 +300,7 @@ const handleCollectedToggle = async (entryId, currentCollected) => {
   const newCollected = !currentCollected
 
   // Update state immediately
+  haptic.tap()
   setEntries(prev =>
     prev.map(e => e.id === entryId ? { ...e, collected: newCollected } : e)
   )
@@ -305,37 +317,77 @@ const handleCollectedToggle = async (entryId, currentCollected) => {
       prev.map(e => e.id === entryId ? { ...e, collected: currentCollected } : e)
     )
     console.error('Failed to update collected status:', error)
+    notify.error("Couldn't save that change. It was undone.", { id: 'entry-update-failed' })
   }
 }
 
+const studentsAddedMessage = (added) =>
+  added.length > 0 ? `${added.length} student${added.length !== 1 ? 's' : ''} added` : null
+
 const handlePopulateFromRoster = async () => {
   setPopulating(true)
-  await populateTaskEntries(task.id, task.type, students)
+
+  const { ok, data } = await notify.run(
+    () => populateTaskEntries(task.id, task.type, students),
+    {
+      loading: 'Loading students…',
+      success: studentsAddedMessage,
+      error: "Couldn't load the students."
+    }
+  )
+
+  if (ok && data.length === 0) notify.info('No new students to add')
   setPopulating(false)
 }
 
 const handleSaveTitle = async () => {
-  if (!titleText.trim()) return
+  const newTitle = titleText.trim()
+  if (!newTitle) return
   setIsEditingTitle(true)
-  await updateTask(task.id, { title: titleText.trim() })
-  setTask(prev => ({ ...prev, title: titleText.trim() }))
+
+  const { ok } = await notify.run(
+    () => updateTask(task.id, { title: newTitle }),
+    { success: 'Title updated', error: "Couldn't update the title." }
+  )
+
+  if (ok) {
+    setTask(prev => ({ ...prev, title: newTitle }))
+    setEditingTitle(false)
+  }
   setIsEditingTitle(false)
-  setEditingTitle(false)
 }
 
 const handleRosterSync = async () => {
   setIsLoadingInDetectedStudents(true)
-  await populateTaskEntries(task.id, task.type, students)
-  setTask(prev => ({ ...prev, roster_synced_at: new Date().toISOString() }))
+
+  const { ok } = await notify.run(
+    () => populateTaskEntries(task.id, task.type, students),
+    {
+      loading: 'Loading new students…',
+      success: studentsAddedMessage,
+      error: "Couldn't load the new students."
+    }
+  )
+
+  if (ok) {
+    setTask(prev => ({ ...prev, roster_synced_at: new Date().toISOString() }))
+    setShowRosterUpdate(false)
+  }
   setIsLoadingInDetectedStudents(false)
-  setShowRosterUpdate(false)
 }
 
 
 const handleDismissRosterUpdate = async () => {
-  await syncTaskRoster(task.id)
-  setTask(prev => ({ ...prev, roster_synced_at: new Date().toISOString() }))
-  setShowRosterUpdate(false)
+  // Dismissing is obvious on screen, so only a failure needs a toast
+  const { ok } = await notify.run(
+    () => syncTaskRoster(task.id),
+    { error: "Couldn't dismiss that. Please try again." }
+  )
+
+  if (ok) {
+    setTask(prev => ({ ...prev, roster_synced_at: new Date().toISOString() }))
+    setShowRosterUpdate(false)
+  }
 }
 
 
@@ -371,11 +423,18 @@ const handleAddStudentToTask = async (force = false) => {
     updated_at: new Date().toISOString()
   }
 
-  const saved = await createEntry(newEntry)
-  setEntries(prev => [...prev, saved])
-  setNewStudentName('')
-  setNewStudentReg('')
-  setShowAddStudent(false)
+  const { ok, data: saved } = await notify.run(
+    () => createEntry(newEntry),
+    { success: 'Student added', error: "Couldn't add the student." }
+  )
+
+  if (ok) {
+    // Realtime may have delivered this row already, so don't add it twice
+    setEntries(prev => prev.some(e => e.id === saved.id) ? prev : [...prev, saved])
+    setNewStudentName('')
+    setNewStudentReg('')
+    setShowAddStudent(false)
+  }
   setAddingStudent(false)
 }
 
@@ -617,9 +676,11 @@ const handleExport = async () => {
 
     const fileName = `${task.title.replace(/\s+/g, '-')}-export.xlsx`
     XLSX.writeFile(workbook, fileName)
+    notify.success('Export downloaded')
 
   } catch (error) {
     console.error('Export failed:', error)
+    notify.error("Couldn't export the file. Please try again.")
   }
 
   posthog.capture('excel_exported', { task_type: task.type, student_count: filteredEntries.length })

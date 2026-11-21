@@ -5,7 +5,7 @@ import ConfirmModal from '../components/ConfirmModal'
 import OnboardingCarousel from '../components/OnboardingCarousel'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faLayerGroup, faArrowUp, faArrowDown, faXmark, faBook, faSearch, faClipboardList, faTrashCan, faArrowRight, faCreditCard, faFileCircleCheck, faUserCheck, faEllipsisVertical } from '@fortawesome/free-solid-svg-icons'
-import Spinner from '../components/Spinner'
+import { notify } from '../lib/notify'
 import { DashboardSkeleton } from '../components/Skeleton'
 import { supabase } from '../api/supabase'
 import Tour from '../components/Tour'
@@ -27,7 +27,6 @@ function Dashboard() {
   const [showProfileBanner, setShowProfileBanner] = useState(false)
   const [showTutorialBanner, setShowTutorialBanner] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
-  const [archivingTaskId, setArchivingTaskId] = useState(null)
   const [hasCourses, setHasCourses] = useState(false)
 
   const channelId = useRef(`${Date.now()}-${Math.random()}`)
@@ -52,12 +51,22 @@ function Dashboard() {
   }
 
   const handleConfirmDelete = async () => {
+    const taskId = taskToDelete
     setDeletingTask(true)
-    await deleteTask(taskToDelete)
-    setTasks(prev => prev.filter(t => t.id !== taskToDelete))
-    setAllEntries(prev => prev.filter(e => e.task_id !== taskToDelete))
-    setModalOpen(false)
-    setTaskToDelete(null)
+
+    // The confirm modal already shows a spinner, so no separate loading toast.
+    const { ok } = await notify.run(() => deleteTask(taskId), {
+      success: 'Task deleted',
+      error: "Couldn't delete the task."
+    })
+
+    if (ok) {
+      setTasks(prev => prev.filter(t => t.id !== taskId))
+      setAllEntries(prev => prev.filter(e => e.task_id !== taskId))
+      setModalOpen(false)
+      setTaskToDelete(null)
+    }
+    // On failure the modal stays open so the user can retry
     setDeletingTask(false)
   }
 
@@ -67,19 +76,56 @@ function Dashboard() {
     setTaskToDelete(null)
   }
 
+  // Optimistic: the task moves instantly, and is rolled back if the write fails.
+  // Returns true when the database accepted the change.
+  const setTaskArchived = async (taskId, archived) => {
+    setTasks(prev => prev.map(t =>
+      t.id === taskId ? { ...t, is_archived: archived } : t
+    ))
+
+    let failed = false
+    try {
+      const { error } = await supabase
+        .from('tasks')
+        .update({ is_archived: archived })
+        .eq('id', taskId)
+      failed = !!error
+      if (error) console.error('Failed to update archive status:', error)
+    } catch (err) {
+      failed = true
+      console.error('Failed to update archive status:', err)
+    }
+
+    if (failed) {
+      setTasks(prev => prev.map(t =>
+        t.id === taskId ? { ...t, is_archived: !archived } : t
+      ))
+    }
+    return !failed
+  }
+
   const handleArchiveTask = async (e, taskId, currentArchived) => {
-  e.stopPropagation()
-  setArchivingTaskId(taskId)
-  await supabase
-    .from('tasks')
-    .update({ is_archived: !currentArchived })
-    .eq('id', taskId)
-  setTasks(prev => prev.map(t =>
-    t.id === taskId ? { ...t, is_archived: !currentArchived } : t
-  ))
-  setArchivingTaskId(null)
-  setOpenMenuId(null)
-}
+    e.stopPropagation()
+    setOpenMenuId(null)
+
+    const archiving = !currentArchived
+    const ok = await setTaskArchived(taskId, archiving)
+
+    if (!ok) {
+      notify.error(archiving ? "Couldn't archive the task." : "Couldn't unarchive the task.")
+      return
+    }
+
+    notify.success(archiving ? 'Task archived' : 'Task unarchived', {
+      action: {
+        label: 'Undo',
+        onClick: async () => {
+          const undone = await setTaskArchived(taskId, currentArchived)
+          if (!undone) notify.error("Couldn't undo that. Please try again.")
+        }
+      }
+    })
+  }
 
   const fetchAllEntries = async (userId) => {
     const countResult = await supabase
@@ -597,11 +643,7 @@ useEffect(() => {
     handleArchiveTask(e, task.id, task.is_archived || false)
   }}
 >
-  {archivingTaskId === task.id ? (
-    <><Spinner size={12} /> {task.is_archived ? 'Unarchiving...' : 'Archiving...'}</>
-  ) : (
-    task.is_archived ? <span><FontAwesomeIcon style={{ fontSize: "10px" }} icon={faArrowUp} /> Unarchive task</span> : <span><FontAwesomeIcon style={{ fontSize: "10px" }} icon={faArrowDown} /> Archive task</span>
-  )}
+  {task.is_archived ? <span><FontAwesomeIcon style={{ fontSize: "10px" }} icon={faArrowUp} /> Unarchive task</span> : <span><FontAwesomeIcon style={{ fontSize: "10px" }} icon={faArrowDown} /> Archive task</span>}
 </button>
 
                             <button

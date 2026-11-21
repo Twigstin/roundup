@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../api/supabase'
 import Spinner from '../components/Spinner'
+import { haptic } from '../lib/haptic'
+import { friendlyAuthError } from '../lib/authError'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faLock, faEye, faEyeSlash } from '@fortawesome/free-solid-svg-icons'
 
@@ -36,8 +38,10 @@ function ResetPassword({ onDone }) {
     setLoading(false)
 
     if (error) {
-      setError(error.message)
+      haptic.error()
+      setError(friendlyAuthError(error))
     } else {
+      haptic.success()
       setSuccess(true)
       setTimeout(() => onDone(), 2000)
     }

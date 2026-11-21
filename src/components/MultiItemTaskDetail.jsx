@@ -6,10 +6,12 @@ import Spinner from './Spinner'
 import { supabase } from '../api/supabase'
 import {
   getTaskItems, touchTask, createTaskItems, getCourses, syncTaskRoster, populateTaskEntries,
-  getItemEntries, addItemEntry, updateItemEntry, removeItemEntry,
+  getItemEntries, addItemEntry, updateItemEntry, removeItemEntryById,
   updateTask, getStudentsByClassList, getRosterMeta, deleteTaskItem, updateTaskItem, getEntriesByTask
 } from '../api/index'
 import Tour from './Tour'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
 
 const MAX_DOTS = 5
 
@@ -392,6 +394,7 @@ setStudents(prev => [...prev, newStudent])
     setNewStudentName('')
     setNewStudentReg('')
     setShowAddStudent(false)
+    notify.success('Student added')
   } catch (e) {
     setAddStudentError('Failed to add student. Please try again.')
     console.error(e)
@@ -461,9 +464,17 @@ setStudents(prev => [...prev, newStudent])
     // Refresh to get accurate state
     const freshEntries = await getItemEntries(task.id)
     setItemEntries(freshEntries)
+    notify.success(`Item saved for ${student.name}`)
 
   } catch (e) {
     console.error('Modal confirm error:', e)
+    notify.error("Couldn't save the changes. Please try again.")
+    // Some writes may have gone through, so resync what the screen shows
+    try {
+      setItemEntries(await getItemEntries(task.id))
+    } catch (syncError) {
+      console.error(syncError)
+    }
   } finally {
     setSavingStudentId(null)
     setSavingStudentName(null)
@@ -477,7 +488,7 @@ const handleLoadRoster = async () => {
   setPopulatingRoster(true)
   try {
     const classListStudents = await getStudentsByClassList(task.class_list_id)
-    await populateTaskEntries(task.id, task.type, classListStudents)
+    const added = await populateTaskEntries(task.id, task.type, classListStudents)
     const freshEntries = await getEntriesByTask(task.id)
     setStudents(freshEntries.map(e => ({
       id: e.student_id,
@@ -485,8 +496,14 @@ const handleLoadRoster = async () => {
       reg_number: e.student_reg_number
     })))
     onRosterSync?.()
+    if (added.length > 0) {
+      notify.success(`${added.length} student${added.length !== 1 ? 's' : ''} added`)
+    } else {
+      notify.info('No new students to add')
+    }
   } catch (e) {
     console.error('Failed to load roster:', e)
+    notify.error("Couldn't load the students.")
   }
   setPopulatingRoster(false)
 }
@@ -495,32 +512,53 @@ const handleLoadRoster = async () => {
 
   const handleChipTap = async (entry) => {
     const newCollected = !entry.collected
+    haptic.tap()
     setItemEntries(prev => prev.map(e => e.id === entry.id ? { ...e, collected: newCollected } : e))
     try {
       await updateItemEntry(entry.id, { collected: newCollected })
       touchTask(task.id)
     }
-    catch { setItemEntries(prev => prev.map(e => e.id === entry.id ? { ...e, collected: entry.collected } : e)) }
+    catch (e) {
+      console.error('Failed to update chip:', e)
+      setItemEntries(prev => prev.map(item => item.id === entry.id ? { ...item, collected: entry.collected } : item))
+      // Fixed id so a burst of failures (e.g. offline) shows one toast, not a stack
+      notify.error("Couldn't save that change. It was undone.", { id: 'chip-update-failed' })
+    }
   }
 
-  const handleChipLongPressStart = (entry) => { longPressTimer.current = setTimeout(() => setShowRemoveConfirm(entry), 600) }
+  const handleChipLongPressStart = (entry) => { longPressTimer.current = setTimeout(() => { haptic.tap(); setShowRemoveConfirm(entry) }, 600) }
   const handleChipLongPressEnd = () => { if (longPressTimer.current) { clearTimeout(longPressTimer.current); longPressTimer.current = null } }
 
   const handleConfirmRemoveChip = async () => {
   const entry = showRemoveConfirm
   setShowRemoveConfirm(null)
   setItemEntries(prev => prev.filter(e => e.id !== entry.id))
-  await removeItemEntry(entry.task_item_id, entry.student_id)
-  touchTask(task.id)
+  try {
+    await removeItemEntryById(entry.id)
+    touchTask(task.id)
+    notify.success('Item removed')
+  } catch (e) {
+    console.error('Failed to remove item:', e)
+    setItemEntries(prev => prev.some(item => item.id === entry.id) ? prev : [...prev, entry])
+    notify.error("Couldn't remove that item. It was restored.")
+  }
 }
 
   const handleSaveTitle = async () => {
     if (!titleText.trim()) return
+    const newTitle = titleText.trim()
     setSavingTitle(true)
-    await updateTask(task.id, { title: titleText.trim() })
-    onTitleUpdate(titleText.trim())
+
+    const { ok } = await notify.run(
+      () => updateTask(task.id, { title: newTitle }),
+      { success: 'Title updated', error: "Couldn't update the title." }
+    )
+
+    if (ok) {
+      onTitleUpdate(newTitle)
+      setEditingTitle(false)
+    }
     setSavingTitle(false)
-    setEditingTitle(false)
   }
 
   const handleExport = async () => {
@@ -547,7 +585,11 @@ const handleLoadRoster = async () => {
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, worksheet, 'Payments')
       XLSX.writeFile(wb, `${task.title.replace(/\s+/g, '-')}-export.xlsx`)
-    } catch (e) { console.error('Export failed:', e) }
+      notify.success('Export downloaded')
+    } catch (e) {
+      console.error('Export failed:', e)
+      notify.error("Couldn't export the file. Please try again.")
+    }
     setIsExporting(false)
   }
 
@@ -614,7 +656,8 @@ const handleRosterSync = async () => {
         user_id: userId,
         updated_at: new Date().toISOString()
       }))
-      await supabase.from('entries').insert(newEntries)
+      const { error: insertError } = await supabase.from('entries').insert(newEntries)
+      if (insertError) throw insertError
     }
 
     await syncTaskRoster(task.id) // persist roster_synced_at
@@ -627,8 +670,13 @@ const handleRosterSync = async () => {
       reg_number: e.student_reg_number
     })))
     setShowRosterUpdate(false)
+
+    if (newStudents.length > 0) {
+      notify.success(`${newStudents.length} new student${newStudents.length !== 1 ? 's' : ''} added`)
+    }
   } catch (e) {
     console.error('Roster sync failed:', e)
+    notify.error("Couldn't load the new students. Please try again.")
   }
   setSyncingRoster(false)
 }

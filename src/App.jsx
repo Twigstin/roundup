@@ -40,6 +40,12 @@ const updateServiceWorker = () => alert('would refresh here')
   }
 }, [needRefresh[0]])
 
+/*
+  Tour opt-in prompt. Disabled together with <TourOptInModal /> below.
+  It called setShow, which doesn't exist here, and threw for every user who had
+  finished onboarding. When you bring the modal back, create the state first:
+  const [show, setShow] = useState(false)
+
 useEffect(() => {
   const checkAndShow = async () => {
     const { data: { session } } = await supabase.auth.getSession()
@@ -49,6 +55,7 @@ useEffect(() => {
   }
   checkAndShow()
 }, [])
+*/
   
   return (
     <>

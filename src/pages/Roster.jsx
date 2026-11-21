@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { getClassLists, buildRecordSignature, createClassList, deleteClassList, updateClassList, getCourses, createCourse, updateCourse, deleteCourse } from '../api/index'
+import { notify } from '../lib/notify'
 import ConfirmModal from '../components/ConfirmModal'
 import Spinner from '../components/Spinner'
 import { RosterSkeleton, CoursesSkeleton } from '../components/Skeleton'
@@ -199,7 +200,18 @@ useEffect(() => {
     return
   }
   setCreating(true)
-  const saved = await createClassList(newListName.trim())
+
+  const { ok, data: saved } = await notify.run(
+    () => createClassList(newListName.trim()),
+    { success: 'Class list created', error: "Couldn't create the class list." }
+  )
+
+  // On failure the modal stays open with the typed name
+  if (!ok) {
+    setCreating(false)
+    return
+  }
+
   setClassLists(prev => sortByUpdated([...prev, { ...saved, studentCount: 0 }]))
   if (!primaryClassListId) setPrimaryClassListId(saved.id)
   setNewListName('')
@@ -233,12 +245,20 @@ const coursesTourSteps = [
   const handleRenameList = async (listId) => {
     if (!editingName.trim()) return
     setRenamingId(listId)
-    const updated = await updateClassList(listId, editingName.trim())
-    setClassLists(prev => sortByUpdated(prev.map(l =>
-      l.id === listId ? { ...updated, studentCount: l.studentCount } : l
-    )))
-    setEditingId(null)
-    setEditingName('')
+
+    const { ok, data: updated } = await notify.run(
+      () => updateClassList(listId, editingName.trim()),
+      { success: 'Class list renamed', error: "Couldn't rename the class list." }
+    )
+
+    // On failure the rename field stays open with the typed name
+    if (ok) {
+      setClassLists(prev => sortByUpdated(prev.map(l =>
+        l.id === listId ? { ...updated, studentCount: l.studentCount } : l
+      )))
+      setEditingId(null)
+      setEditingName('')
+    }
     setRenamingId(null)
   }
 
@@ -248,11 +268,20 @@ const coursesTourSteps = [
   }
 
   const handleConfirmDelete = async () => {
+    const listId = listToDelete
     setDeletingList(true)
-    await deleteClassList(listToDelete)
-    setClassLists(prev => prev.filter(l => l.id !== listToDelete))
-    setShowDeleteWarning(false)
-    setListToDelete(null)
+
+    const { ok } = await notify.run(() => deleteClassList(listId), {
+      success: 'Class list deleted',
+      error: "Couldn't delete the class list."
+    })
+
+    if (ok) {
+      setClassLists(prev => prev.filter(l => l.id !== listId))
+      setShowDeleteWarning(false)
+      setListToDelete(null)
+    }
+    // On failure the modal stays open so the user can retry
     setDeletingList(false)
   }
 
@@ -268,28 +297,51 @@ const coursesTourSteps = [
     }
     setAddingCourse(true)
     const position = courses.length
-    const saved = await createCourse(newCourseName.trim(), position)
-    setCourses(prev => [...prev, saved])
-    setNewCourseName('')
+
+    const { ok, data: saved } = await notify.run(
+      () => createCourse(newCourseName.trim(), position),
+      { success: 'Course added', error: "Couldn't add the course." }
+    )
+
+    if (ok) {
+      setCourses(prev => [...prev, saved])
+      setNewCourseName('')
+    }
     setAddingCourse(false)
   }
 
   const handleSaveCourse = async (courseId) => {
     if (!editingCourseName.trim()) return
     setSavingCourse(true)
-    const updated = await updateCourse(courseId, editingCourseName.trim())
-    setCourses(prev => prev.map(c => c.id === courseId ? updated : c))
-    setEditingCourseId(null)
-    setEditingCourseName('')
+
+    const { ok, data: updated } = await notify.run(
+      () => updateCourse(courseId, editingCourseName.trim()),
+      { success: 'Course updated', error: "Couldn't update the course." }
+    )
+
+    if (ok) {
+      setCourses(prev => prev.map(c => c.id === courseId ? updated : c))
+      setEditingCourseId(null)
+      setEditingCourseName('')
+    }
     setSavingCourse(false)
   }
 
   const handleDeleteCourse = async () => {
+    const courseId = courseToDelete
     setDeletingCourse(true)
-    await deleteCourse(courseToDelete)
-    setCourses(prev => prev.filter(c => c.id !== courseToDelete))
-    setShowDeleteCourseWarning(false)
-    setCourseToDelete(null)
+
+    const { ok } = await notify.run(() => deleteCourse(courseId), {
+      success: 'Course deleted',
+      error: "Couldn't delete the course."
+    })
+
+    if (ok) {
+      setCourses(prev => prev.filter(c => c.id !== courseId))
+      setShowDeleteCourseWarning(false)
+      setCourseToDelete(null)
+    }
+    // On failure the modal stays open so the user can retry
     setDeletingCourse(false)
   }
 

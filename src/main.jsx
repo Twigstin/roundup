@@ -9,6 +9,7 @@ import { supabase } from './api/supabase.js'
 import Spinner from './components/Spinner.jsx'
 import { NetworkProvider } from './context/NetworkContext.jsx'
 import posthog from 'posthog-js'
+import AppToaster from './components/AppToaster.jsx'
 
 const testEmails = [
   'aniobi653@gmail.com',
@@ -30,7 +31,7 @@ if (refParam) {
 }
 
 
-function Root() {
+function RootInner() {
   const [session, setSession] = useState(undefined)
   const [isRecovery, setIsRecovery] = useState(false)
 
@@ -134,6 +135,16 @@ if (pendingRef && pendingRef !== currentSession.user.id) {
     </BrowserRouter>
   </NetworkProvider>
 )
+}
+
+// Toaster lives above every branch so toasts also work on the auth screens
+function Root() {
+  return (
+    <>
+      <AppToaster />
+      <RootInner />
+    </>
+  )
 }
 
 createRoot(document.getElementById('root')).render(

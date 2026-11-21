@@ -146,20 +146,37 @@ export const updateStudent = async (studentId, updates) => {
   return data
 }
 
-export const bulkCreateStudents = async (newStudents, classListId) => {
+// Bulk writes go in chunks so long lists don't hit request limits and callers can show progress.
+export const BULK_CHUNK_SIZE = 100
+
+// onProgress(insertedSoFar) fires after each chunk. A failure part-way leaves earlier chunks saved.
+export const bulkCreateStudents = async (newStudents, classListId, onProgress) => {
   const userId = await getUserId()
   const studentsWithUser = newStudents.map(s => ({
     ...s,
     user_id: userId,
     class_list_id: classListId
   }))
-  const { data, error } = await supabase
-    .from('students')
-    .insert(studentsWithUser)
-    .select()
-  if (error) throw error
-  await setRosterUpdatedAt('added', classListId)
-  return data
+
+  const inserted = []
+  let failure = null
+
+  for (let i = 0; i < studentsWithUser.length; i += BULK_CHUNK_SIZE) {
+    const { data, error } = await supabase
+      .from('students')
+      .insert(studentsWithUser.slice(i, i + BULK_CHUNK_SIZE))
+      .select()
+    if (error) {
+      failure = error
+      break
+    }
+    inserted.push(...(data || []))
+    onProgress?.(inserted.length)
+  }
+
+  if (inserted.length > 0) await setRosterUpdatedAt('added', classListId)
+  if (failure) throw failure
+  return inserted
 }
 
 export const deleteStudent = async (studentId, classListId = null) => {
@@ -171,19 +188,31 @@ export const deleteStudent = async (studentId, classListId = null) => {
   await setRosterUpdatedAt('removed', classListId)
 }
 
-export const deleteStudents = async (studentIds, classListId = null) => {
+// onProgress(deletedSoFar) fires after each chunk. A failure part-way leaves earlier chunks deleted.
+export const deleteStudents = async (studentIds, classListId = null, onProgress) => {
   if (!studentIds.length) return
   const userId = await getUserId()
-  const CHUNK = 100 // keeps the .in() URL short on big rosters
-  for (let i = 0; i < studentIds.length; i += CHUNK) {
+
+  let deleted = 0
+  let failure = null
+
+  for (let i = 0; i < studentIds.length; i += BULK_CHUNK_SIZE) {
+    const chunk = studentIds.slice(i, i + BULK_CHUNK_SIZE)
     const { error } = await supabase
       .from('students')
       .delete()
-      .in('id', studentIds.slice(i, i + CHUNK))
+      .in('id', chunk)
       .eq('user_id', userId)
-    if (error) throw error
+    if (error) {
+      failure = error
+      break
+    }
+    deleted += chunk.length
+    onProgress?.(deleted)
   }
-  await setRosterUpdatedAt('removed', classListId)
+
+  if (deleted > 0) await setRosterUpdatedAt('removed', classListId)
+  if (failure) throw failure
 }
 
 export const clearAllStudents = async () => {
@@ -473,6 +502,17 @@ export const removeItemEntry = async (taskItemId, studentId) => {
   if (error) throw error
 }
 
+// Deletes one entry by its own id. Use this instead of removeItemEntry: entries saved
+// without a linked student have student_id = null, and .eq('student_id', null) sends
+// "student_id=eq.null", which Postgres rejects as an invalid uuid (400).
+export const removeItemEntryById = async (entryId) => {
+  const { error } = await supabase
+    .from('item_entries')
+    .delete()
+    .eq('id', entryId)
+  if (error) throw error
+}
+
 
 
 
@@ -549,4 +589,4 @@ export const buildRecordSignature = (items, fields) =>
   items
     .map(item => fields.map(f => item[f] ?? '').join(':'))
     .sort()
-    .join('|')
+    .join('|')

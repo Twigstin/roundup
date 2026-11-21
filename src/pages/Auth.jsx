@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { supabase } from "../api/supabase";
 import Spinner from "../components/Spinner";
+import { haptic } from "../lib/haptic";
+import { friendlyAuthError } from "../lib/authError";
 
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faRightToBracket, faLock, faEnvelope, faEye, faEyeSlash } from '@fortawesome/free-solid-svg-icons'
@@ -20,6 +22,11 @@ export const Auth = () => {
   const timer = setTimeout(() => setError(''), 4000)
   return () => clearTimeout(timer)
 }, [error])
+
+  // Auth messages stay inline (they're long and people need time to read them);
+  // the pulse just confirms the result.
+  const showError = (msg) => { setError(msg); haptic.error() }
+  const showMessage = (msg) => { setMessage(msg); haptic.success() }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -41,23 +48,23 @@ const { data, error } = await supabase.auth.signUp({
   }
 })
   if (error) {
-    setError(error.message)
+    showError(friendlyAuthError(error))
   } else if (data?.user?.identities?.length === 0) {
     // This means the email already exists but enumeration protection 
     // returned a fake success
-    setError('An account with this email already exists. Please log in instead.')
+    showError('An account with this email already exists. Please log in instead.')
   } else {
-    setMessage("Account created! Check your email to confirm your account. Can't find it? Check your spam folder.")
+    showMessage("Account created! Check your email to confirm your account. Can't find it? Check your spam folder.")
   }
 } else {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) {
         if (error.message === 'Email not confirmed') {
-          setError('Please confirm your email address before logging in. Check your inbox.')
+          showError('Please confirm your email address before logging in. Check your inbox.')
         } else if (error.message === 'Invalid login credentials') {
-          setError('Incorrect email or password. Please check your details and try again.')
+          showError('Incorrect email or password. Please check your details and try again.')
         } else {
-          setError(error.message)
+          showError(friendlyAuthError(error))
         }
       }
     }
@@ -125,9 +132,9 @@ const { data, error } = await supabase.auth.signUp({
         })
         setLoading(false)
         if (error) {
-          setError(error.message)
+          showError(friendlyAuthError(error))
         } else {
-          setMessage("If this email is registered, you'll receive a reset link in your email shortly. Check your spam folder if you don't see it.")
+          showMessage("If this email is registered, you'll receive a reset link in your email shortly. Check your spam folder if you don't see it.")
         }
       }}>
         {loading ? <><Spinner size={14} /><span style={{ marginLeft: '10px' }}>Sending...</span></> : 'Send reset link'}
@@ -246,3 +253,7 @@ const { data, error } = await supabase.auth.signUp({
     </div>
   );
 };
+
+
+
+

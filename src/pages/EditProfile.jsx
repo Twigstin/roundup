@@ -1,9 +1,13 @@
+
 import { useState, useEffect } from 'react'
 import { supabase } from '../api/supabase'
 import Spinner from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft } from '@fortawesome/free-solid-svg-icons'
 import { Link, useLocation } from 'react-router-dom'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
+import { friendlyAuthError } from '../lib/authError'
 
 function EditProfile() {
   const { state } = useLocation()
@@ -17,7 +21,6 @@ function EditProfile() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
   
 
   useEffect(() => {
@@ -37,12 +40,6 @@ function EditProfile() {
     const timer = setTimeout(() => setError(''), 4000)
     return () => clearTimeout(timer)
   }, [error])
-
-  useEffect(() => {
-    if (!success) return
-    const timer = setTimeout(() => setSuccess(false), 3000)
-    return () => clearTimeout(timer)
-  }, [success])
 
   const handleSave = async () => {
   const nameRegex = /^[a-zA-Z]+$/
@@ -75,9 +72,10 @@ function EditProfile() {
   setSaving(false)
 
   if (updateError) {
-    setError(updateError.message)
+    haptic.error()
+    setError(friendlyAuthError(updateError))
   } else {
-    setSuccess(true)
+    notify.success('Profile updated')
   }
 }
 
@@ -101,19 +99,6 @@ function EditProfile() {
         <h1 className="page-title bold" style={{ marginBottom: '24px' }}>Edit profile</h1>
 
         {error && <p className="form-error">{error}</p>}
-
-        {success && (
-          <p style={{
-            color: '#27500A',
-            background: '#EAF3DE',
-            padding: '10px 12px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            marginBottom: '16px'
-          }}>
-            Profile updated successfully!
-          </p>
-        )}
 
         <div className="form-field">
           <label className="form-label">First name</label>

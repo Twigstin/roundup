@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { createTask, createTaskItems, markReferralActivated, getCourses, getTasks, getStudents, getStudentsByClassList, bulkCreateEntries, getClassLists } from '../api/index'
+import { createTask, deleteTask, createTaskItems, markReferralActivated, getCourses, getTasks, getStudents, getStudentsByClassList, bulkCreateEntries, getClassLists } from '../api/index'
+import { notify } from '../lib/notify'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faArrowRight } from '@fortawesome/free-solid-svg-icons'
 import Spinner from '../components/Spinner'
@@ -128,41 +129,63 @@ useEffect(() => {
   }
 
 
-  await createTask(newTask)
-posthog.capture('task_created', { type: newTask.type })
+  let taskCreated = false
 
-const { data: { session } } = await supabase.auth.getSession()
-if (session?.user?.id) {
-  await markReferralActivated(session.user.id)
-}
+  try {
+    await createTask(newTask)
+    taskCreated = true
+    posthog.capture('task_created', { type: newTask.type })
 
-const students = await getStudentsByClassList(selectedClassListId)
-const defaultStatus = type === 'payment' ? 'not_paid' : type === 'attendance' ? 'absent' : 'pending'
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session?.user?.id) {
+      await markReferralActivated(session.user.id)
+    }
 
-const newEntries = students.map(student => ({
-  id: crypto.randomUUID(),
-  task_id: newTask.id,
-  student_id: student.id,
-  student_name: student.name,
-  student_reg_number: student.reg_number,
-  status: defaultStatus,
-  collected: false,
-  note: '',
-  updated_at: new Date().toISOString()
-}))
+    const students = await getStudentsByClassList(selectedClassListId)
+    const defaultStatus = type === 'payment' ? 'not_paid' : type === 'attendance' ? 'absent' : 'pending'
 
-if (newEntries.length > 0) {
-  await bulkCreateEntries(newEntries)
-}
+    const newEntries = students.map(student => ({
+      id: crypto.randomUUID(),
+      task_id: newTask.id,
+      student_id: student.id,
+      student_name: student.name,
+      student_reg_number: student.reg_number,
+      status: defaultStatus,
+      collected: false,
+      note: '',
+      updated_at: new Date().toISOString()
+    }))
 
-if (type === 'payment' && paymentMode === 'multi') {
-  const courses = await getCourses()
-  if (courses.length > 0) {
-    await createTaskItems(newTask.id, courses.map(c => ({ name: c.name, courseId: c.id })))
+    if (newEntries.length > 0) {
+      await bulkCreateEntries(newEntries)
+    }
+
+    if (type === 'payment' && paymentMode === 'multi') {
+      const courses = await getCourses()
+      if (courses.length > 0) {
+        await createTaskItems(newTask.id, courses.map(c => ({ name: c.name, courseId: c.id })))
+      }
+    }
+  } catch (e) {
+    console.error('Failed to create task:', e)
+
+    // Don't leave a half-built task behind (a retry would create a second one)
+    if (taskCreated) {
+      try {
+        await deleteTask(newTask.id)
+      } catch (cleanupError) {
+        console.error('Failed to clean up the unfinished task:', cleanupError)
+      }
+    }
+
+    notify.error("Couldn't create the task. Please try again.")
+    setLoading(false)
+    return
   }
-}
 
-navigate(`/tasks/${newTask.id}`, { state: { task: newTask } })
+  // The Toaster sits above the router, so this toast survives the navigation
+  notify.success('Task created')
+  navigate(`/tasks/${newTask.id}`, { state: { task: newTask } })
 }
 
 if (checkingLimits) return <NewTaskSkeleton />

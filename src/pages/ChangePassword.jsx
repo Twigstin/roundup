@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../api/supabase'
 import Spinner from '../components/Spinner'
+import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
+import { friendlyAuthError } from '../lib/authError'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronLeft, faLock, faEye, faEyeSlash } from '@fortawesome/free-solid-svg-icons'
 
@@ -11,7 +14,6 @@ function ChangePassword() {
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState(false)
 
   useEffect(() => {
     if (!error) return
@@ -36,9 +38,10 @@ function ChangePassword() {
     setLoading(false)
 
     if (updateError) {
-      setError(updateError.message)
+      haptic.error()
+      setError(friendlyAuthError(updateError))
     } else {
-      setSuccess(true)
+      notify.success('Password updated')
       setPassword('')
       setConfirmPassword('')
     }
@@ -56,19 +59,6 @@ function ChangePassword() {
         <h1 className="page-title bold" style={{ marginBottom: '24px' }}>Reset password</h1>
 
         {error && <p className="form-error">{error}</p>}
-
-        {success && (
-          <p style={{
-            color: '#27500A',
-            background: '#EAF3DE',
-            padding: '10px 12px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            marginBottom: '16px'
-          }}>
-            Password updated successfully!
-          </p>
-        )}
 
         <div className="form-field">
           <label className="form-label">New password</label>
