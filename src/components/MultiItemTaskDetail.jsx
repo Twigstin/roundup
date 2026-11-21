@@ -64,7 +64,6 @@ function MultiItemTaskDetail({ task, onTitleUpdate, onRosterSync }) {
 
   const multiTaskTourSteps = [
   { selector: '.edit-title-btn', title: 'Rename this task', text: 'Tap here anytime to change the task name.' },
-  { selector: '.task-details-export-btn', title: 'Export your data', text: 'Download your records as an Excel file anytime.' },
   { selector: '.multi-item-stats-scroller', title: 'Per-course stats', text: 'Tap any course stats card to see who\'s paid for, or collected that item specifically.' },
   { selector: '.multi-item-view-all', title: 'View all courses', text: 'See stats for every course in one place, not just what fits on screen.' },
   { selector: '.input-wrapper', title: 'Search students', text: 'Quickly find any student by name or reg number.' },
@@ -464,7 +463,7 @@ setStudents(prev => [...prev, newStudent])
     // Refresh to get accurate state
     const freshEntries = await getItemEntries(task.id)
     setItemEntries(freshEntries)
-    notify.success(`Item saved for ${student.name}`)
+    notify.success(`Saved for ${student.name}`)
 
   } catch (e) {
     console.error('Modal confirm error:', e)

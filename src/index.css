@@ -4398,3 +4398,13 @@ body.selection-mode .scroll-fab {
 .menu-switch-on .menu-switch-knob {
   transform: translateX(18px);
 }
+
+
+/* ── Course selection mode (Roster page) ───────────────────
+   Paste at the very END of index.css.
+   /roster is a "shallow" route, so the floating bottom nav is on screen.
+   While selecting, the Delete bar takes its place (like the iOS Files app). */
+
+body.selection-mode .bottom-nav {
+  display: none;
+}

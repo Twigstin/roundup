@@ -556,6 +556,21 @@ export const updateCourse = async (courseId, name) => {
   return data
 }
 
+// Deletes several courses at once, in chunks. onProgress isn't needed (lists are small),
+// but a failure part-way leaves earlier chunks deleted, so callers should resync.
+export const deleteCourses = async (courseIds) => {
+  if (!courseIds.length) return
+  const userId = await getUserId()
+  for (let i = 0; i < courseIds.length; i += BULK_CHUNK_SIZE) {
+    const { error } = await supabase
+      .from('class_list_courses')
+      .delete()
+      .in('id', courseIds.slice(i, i + BULK_CHUNK_SIZE))
+      .eq('user_id', userId)
+    if (error) throw error
+  }
+}
+
 export const deleteCourse = async (courseId) => {
   const { error } = await supabase
     .from('class_list_courses')

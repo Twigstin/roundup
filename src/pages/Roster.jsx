@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { getClassLists, buildRecordSignature, createClassList, deleteClassList, updateClassList, getCourses, createCourse, updateCourse, deleteCourse } from '../api/index'
+import { getClassLists, buildRecordSignature, createClassList, deleteClassList, updateClassList, getCourses, createCourse, updateCourse, deleteCourse, deleteCourses } from '../api/index'
 import { notify } from '../lib/notify'
+import { haptic } from '../lib/haptic'
 import ConfirmModal from '../components/ConfirmModal'
 import Spinner from '../components/Spinner'
 import { RosterSkeleton, CoursesSkeleton } from '../components/Skeleton'
 import { supabase } from '../api/supabase'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faTrashCan, faPenToSquare, faXmark, faEllipsisVertical, faSearch, faArrowRight } from '@fortawesome/free-solid-svg-icons'
+import { faTrashCan, faPenToSquare, faXmark, faEllipsisVertical, faSearch, faArrowRight, faListCheck, faCheck } from '@fortawesome/free-solid-svg-icons'
 import Tour from '../components/Tour'
 
 function Roster() {
@@ -69,6 +70,12 @@ useEffect(() => {
   const [deletingCourse, setDeletingCourse] = useState(false)
   const [coursesLoaded, setCoursesLoaded] = useState(false)
 
+  // Course selection mode
+  const [courseSelectionMode, setCourseSelectionMode] = useState(false)
+  const [selectedCourseIds, setSelectedCourseIds] = useState(() => new Set())
+  const [showBulkDeleteCourses, setShowBulkDeleteCourses] = useState(false)
+  const [bulkDeletingCourses, setBulkDeletingCourses] = useState(false)
+
   const [onboardingActive, setOnboardingActive] = useState(false)
   const [showCoursesOnboardingBanner, setShowCoursesOnboardingBanner] = useState(false)
 
@@ -111,6 +118,34 @@ useEffect(() => {
 }, [courses, onboardingActive, activeTab])
 
 
+
+  // Lets CSS hide the floating bottom nav and scroll fab while selecting.
+  // Layout renders <Outlet /> twice (desktop + mobile), so only the instance that is
+  // actually in selection mode touches the class.
+  useEffect(() => {
+    if (!courseSelectionMode) return
+    document.body.classList.add('selection-mode')
+    return () => document.body.classList.remove('selection-mode')
+  }, [courseSelectionMode])
+
+  // Drop selected ids whose courses disappeared
+  useEffect(() => {
+    setSelectedCourseIds(prev => {
+      if (prev.size === 0) return prev
+      const live = new Set(courses.map(c => c.id))
+      const next = new Set([...prev].filter(cid => live.has(cid)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [courses])
+
+  // Nothing left to select, so leave selection mode
+  useEffect(() => {
+    if (courseSelectionMode && courses.length === 0) {
+      setCourseSelectionMode(false)
+      setSelectedCourseIds(new Set())
+      setShowBulkDeleteCourses(false)
+    }
+  }, [courseSelectionMode, courses.length])
 
   useEffect(() => {
     const handleClickOutside = () => {
@@ -286,6 +321,72 @@ const coursesTourSteps = [
   }
 
   // ─── Course handlers ──────────────────────────────────────────────────────
+  const enterCourseSelection = () => {
+    haptic.tap()
+    setEditingCourseId(null)
+    setEditingCourseName('')
+    setOpenCourseMenuId(null)
+    setSelectedCourseIds(new Set())
+    setCourseSelectionMode(true)
+  }
+
+  const exitCourseSelection = () => {
+    setCourseSelectionMode(false)
+    setSelectedCourseIds(new Set())
+    setShowBulkDeleteCourses(false)
+  }
+
+  const toggleCourseSelected = (courseId) => {
+    haptic.tap()
+    setSelectedCourseIds(prev => {
+      const next = new Set(prev)
+      if (next.has(courseId)) next.delete(courseId)
+      else next.add(courseId)
+      return next
+    })
+  }
+
+  const allCoursesSelected =
+    courses.length > 0 && courses.every(c => selectedCourseIds.has(c.id))
+
+  const handleSelectAllCourses = () => {
+    haptic.tap()
+    setSelectedCourseIds(allCoursesSelected ? new Set() : new Set(courses.map(c => c.id)))
+  }
+
+  const handleConfirmBulkDeleteCourses = async () => {
+    const ids = [...selectedCourseIds]
+    if (ids.length === 0) return
+
+    const count = ids.length
+    setBulkDeletingCourses(true)
+
+    const { ok } = await notify.run(() => deleteCourses(ids), {
+      success: `${count} course${count !== 1 ? 's' : ''} deleted`,
+      error: "Couldn't delete the selected courses."
+    })
+
+    if (ok) {
+      const gone = new Set(ids)
+      setCourses(prev => prev.filter(c => !gone.has(c.id)))
+      exitCourseSelection()
+    } else {
+      setShowBulkDeleteCourses(false)
+      // A chunk may have gone through before the failure, so resync with the server
+      try {
+        setCourses(await getCourses())
+      } catch (syncError) {
+        console.error(syncError)
+      }
+    }
+    setBulkDeletingCourses(false)
+  }
+
+  const bulkDeleteCoursesMessage =
+    selectedCourseIds.size === courses.length && courses.length > 1
+      ? `This will permanently delete all ${courses.length} courses. This action cannot be undone.`
+      : `Delete ${selectedCourseIds.size} selected course${selectedCourseIds.size !== 1 ? 's' : ''}? This action cannot be undone.`
+
   const handleAddCourse = async () => {
     if (!newCourseName.trim()) {
       setCourseError('Please enter a course name')
@@ -367,7 +468,8 @@ const coursesTourSteps = [
         )}
       </div>
 
-      {/* Tab switcher */}
+      {/* Tab switcher (hidden while selecting courses) */}
+      {!courseSelectionMode && (
       <div className="roster-tabs">
         <button
           className={`roster-tab ${activeTab === 'lists' ? 'roster-tab-active' : ''}`}
@@ -382,6 +484,7 @@ const coursesTourSteps = [
           My courses
         </button>
       </div>
+      )}
 
       {activeTab === 'lists' && (
   <Tour steps={classListsTourSteps} storageKey="roundup_tour_roster_classlists" onComplete={() => {}} />
@@ -564,7 +667,7 @@ const coursesTourSteps = [
             <CoursesSkeleton />
           ) : (
             <>
-              {showCoursesOnboardingBanner && (
+              {showCoursesOnboardingBanner && !courseSelectionMode && (
   <div className="roster-update-banner">
     <div className="roster-update-text">
       <p className="roster-update-title">Courses looking good?</p>
@@ -594,11 +697,12 @@ const coursesTourSteps = [
     </div>
   </div>
 )}
-{showCoursesOnboardingBanner && (
+{showCoursesOnboardingBanner && !courseSelectionMode && (
   <Tour steps={continueBannerTourSteps} storageKey="roundup_tour_continue_banner_courses" onComplete={() => {}} />
 )}
 
               {/* Add course input */}
+              {!courseSelectionMode && (
               <div className="form-card" style={{ marginBottom: '16px' }}>
                 <p className="form-label" style={{ marginBottom: '12px', fontSize: '14px', fontWeight: '500' }}>
                   Add a course
@@ -629,6 +733,7 @@ const coursesTourSteps = [
                   These courses will be available when creating multi-item payment tasks
                 </span>
               </div>
+              )}
 
               {/* Course list */}
               
@@ -641,17 +746,85 @@ const coursesTourSteps = [
                 </div>
               ) : (
                 <div className="form-card">
-                  <div className="class-list-title">
-          <p>Course list</p>
-        </div>
+                  {courseSelectionMode ? (
+                    <div className="sel-bar">
+                      <button
+                        type="button"
+                        className="sel-bar-btn sel-bar-select"
+                        onClick={handleSelectAllCourses}
+                      >
+                        {allCoursesSelected ? 'Deselect all' : 'Select all'}
+                      </button>
+
+                      <span className="sel-bar-count" aria-live="polite">
+                        {selectedCourseIds.size} selected
+                      </span>
+
+                      <div className="sel-bar-right">
+                        <button
+                          type="button"
+                          className="sel-delete-btn sel-delete-top"
+                          disabled={selectedCourseIds.size === 0}
+                          onClick={() => setShowBulkDeleteCourses(true)}
+                        >
+                          <FontAwesomeIcon icon={faTrashCan} /> Delete
+                        </button>
+                        <button
+                          type="button"
+                          className="sel-bar-btn sel-bar-done"
+                          onClick={() => { haptic.tap(); exitCourseSelection() }}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="class-list-title">
+                        <p>Course list</p>
+                      </div>
+                      <div className="classlist-action-btns" style={{ justifyContent: 'flex-end', marginBottom: '8px' }}>
+                        <button
+                          type="button"
+                          className="select-mode-btn"
+                          onClick={enterCourseSelection}
+                        >
+                          <FontAwesomeIcon icon={faListCheck} /> Select
+                        </button>
+                      </div>
+                    </>
+                  )}
                   <div className="student-list">
                     <div className="course-list-header">
                       <span>S/N</span>
                       <span>Course name</span>
                       <span></span>
                     </div>
-                    {courses.map((course, index) => (
-                      <div key={course.id} className="course-row">
+                    {courses.map((course, index) => {
+                      const isSelected = selectedCourseIds.has(course.id)
+
+                      const selectableProps = courseSelectionMode
+                        ? {
+                            role: 'checkbox',
+                            'aria-checked': isSelected,
+                            'aria-label': course.name,
+                            tabIndex: 0,
+                            onClick: () => toggleCourseSelected(course.id),
+                            onKeyDown: (e) => {
+                              if (e.key === ' ' || e.key === 'Enter') {
+                                e.preventDefault()
+                                toggleCourseSelected(course.id)
+                              }
+                            }
+                          }
+                        : {}
+
+                      return (
+                      <div
+                        key={course.id}
+                        className={`course-row ${courseSelectionMode ? 'rs-row-selectable' : ''} ${isSelected ? 'rs-row-selected' : ''}`}
+                        {...selectableProps}
+                      >
                         <span className="student-serial">{index + 1}</span>
                         {editingCourseId === course.id ? (
                           <div style={{ display: 'flex', gap: '8px', flex: 1 }}>
@@ -660,8 +833,7 @@ const coursesTourSteps = [
                               type="text"
                               value={editingCourseName}
                               onChange={(e) => setEditingCourseName(e.target.value)}
-                              on
-                              KeyDown={(e) => {
+                              onKeyDown={(e) => {
                                 if (e.key === 'Enter') handleSaveCourse(course.id)
                                 if (e.key === 'Escape') setEditingCourseId(null)
                               }}
@@ -686,6 +858,11 @@ const coursesTourSteps = [
                         ) : (
                           <>
                             <span className="course-name">{course.name}</span>
+                            {courseSelectionMode ? (
+                              <span className={`rs-check ${isSelected ? 'rs-check-on' : ''}`} aria-hidden="true">
+                                {isSelected && <FontAwesomeIcon icon={faCheck} />}
+                              </span>
+                            ) : (
                             <div
                               className="kebab-wrapper"
                               onClick={(e) => e.stopPropagation()}
@@ -724,16 +901,32 @@ const coursesTourSteps = [
                                 </div>
                               )}
                             </div>
+                            )}
                           </>
                         )}
                       </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               )}
             </>
           )}
         </>
+      )}
+
+      {/* Mobile: delete lives in a fixed bottom bar. Desktop uses the Delete button in the top bar. */}
+      {courseSelectionMode && (
+        <div className="sel-bottom-bar">
+          <button
+            type="button"
+            className="sel-delete-btn"
+            disabled={selectedCourseIds.size === 0}
+            onClick={() => setShowBulkDeleteCourses(true)}
+          >
+            <FontAwesomeIcon icon={faTrashCan} /> {selectedCourseIds.size > 0 ? `Delete (${selectedCourseIds.size})` : 'Delete'}
+          </button>
+        </div>
       )}
 
       {/* Create list modal */}
@@ -800,6 +993,14 @@ const coursesTourSteps = [
         />
       )}
 
+      {showBulkDeleteCourses && (
+        <ConfirmModal
+          message={bulkDeleteCoursesMessage}
+          onConfirm={handleConfirmBulkDeleteCourses}
+          onCancel={() => setShowBulkDeleteCourses(false)}
+          loading={bulkDeletingCourses}
+        />
+      )}
       {showDeleteCourseWarning && (
         <ConfirmModal
           message="Are you sure you want to delete this course? This action cannot be undone."

@@ -38,13 +38,9 @@ const [regNumberFixes, setRegNumberFixes] = useState({})
 const [exportBlockedMsg, setExportBlockedMsg] = useState('')
 
 const courseDetailTourSteps = [
-  { selector: '.task-details-export-btn', title: 'Export your data', text: 'Download this course\'s records as an Excel file anytime.' },
   { selector: '.summary-grid', title: 'Track progress at a glance', text: 'Tap any card to filter the list by that status.' },
   { selector: '.input-wrapper', title: 'Search students', text: 'Quickly find any student by name or reg number.' },
   { selector: '.toggle-btn', title: 'Mark paid or collected', text: 'Tap here to mark a student as paid, then mark it collected once received.' }
-]
-const exportModalTourSteps = [
-  { selector: '.export-title-field', title: 'Choose what to export', text: 'Pick a title, export type, and sort order for your file.' }
 ]
 
   useEffect(() => {
@@ -559,7 +555,6 @@ const openExportModal = () => {
 {showExportModal && (
   <div className="modal-overlay" onClick={() => setShowExportModal(false)}>
     <div className="modal-card" id="modal-card" onClick={(e) => e.stopPropagation()}>
-    <Tour steps={exportModalTourSteps} storageKey="roundup_tour_export_modal_single" onComplete={() => {}} />
       <div style={{ overflowY: 'auto', flex: 1, padding: '24px 24px 0 24px' }}>
         <h2 className="page-title bold" style={{ fontSize: '16px', marginBottom: '16px' }}>Export settings</h2>
  
@@ -731,4 +726,4 @@ const openExportModal = () => {
   )
 }
 
-export default CourseDetail
+export default CourseDetail
