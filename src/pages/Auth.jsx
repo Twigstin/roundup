@@ -215,7 +215,7 @@ export const Auth = () => {
                       required
                       autoComplete="name"
                       autoCapitalize="words"
-                      placeholder="e.g. Chioma Okafor"
+                      placeholder="e.g. Austin Aniobi"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       onBlur={() => setFullName(cleanFullName(fullName))}
