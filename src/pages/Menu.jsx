@@ -87,8 +87,8 @@ function Menu() {
     : user?.email?.charAt(0).toUpperCase() || '?'
 /*
   const subLine = profile.firstName
-    ? `${profile.level ? profile.level + ' · ' : ''}Free plan`
-    : 'Free plan'
+    ? `${profile.level ? profile.level + ' · ' : ''}Active`
+    : 'Active'
 
 */
 
@@ -112,14 +112,14 @@ function Menu() {
   <p className="menu-account-email">{displayName}</p>
   <p className="menu-account-sub">
     {profile.firstName
-      ? [profile.level, 'Free plan']
+      ? [profile.level, 'Active']
           .filter(Boolean)
           .map((part, i, arr) => (
             <span key={i}>
               {part}{i < arr.length - 1 && <span style={{ fontWeight: '700', margin: '0 4px' }}>·</span>}
             </span>
           ))
-      : 'Free plan'
+      : 'Active'
     }
   </p>
   {profile.firstName && user?.email && (

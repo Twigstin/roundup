@@ -94,7 +94,7 @@ function ResetPassword({ onDone }) {
       <div className="auth-shell">
         <div className="about-logo-circle auth-logo">
           <img
-            src="https://aqndgxltxpgovpedspzf.supabase.co/storage/v1/object/public/roundup-images/icon-192.png"
+            src="https://aqndgxltxpgovpedspzf.supabase.co/storage/v1/object/public/roundup-images/roundup-icon.png"
             style={{ width: '100%', height: '100%', borderRadius: '13px' }}
             alt="Roundup logo"
           />
