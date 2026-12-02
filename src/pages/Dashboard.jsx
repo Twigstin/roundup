@@ -465,7 +465,6 @@ useEffect(() => {
     hasClassList={hasClassList}
     hasCourses={hasCourses}
     hasTasks={tasks.filter(t => !t.is_archived).length > 0}
-    profileComplete={!!userFirstName}
   />
 )}
 

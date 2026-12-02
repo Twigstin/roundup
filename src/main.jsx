@@ -10,6 +10,8 @@ import Spinner from './components/Spinner.jsx'
 import { NetworkProvider } from './context/NetworkContext.jsx'
 import posthog from 'posthog-js'
 import AppToaster from './components/AppToaster.jsx'
+import { clearPendingVerification } from './lib/pendingVerification.js'
+import { readLinkError, setAuthNotice } from './lib/authNotice.js'
 
 const testEmails = [
   'aniobi653@gmail.com',
@@ -30,6 +32,17 @@ if (refParam) {
   localStorage.setItem('roundup_ref', refParam)
 }
 
+// An expired or already-used email link (reset or confirmation) comes back with an error in the URL.
+// Explain it on the auth screen instead of silently dropping people on the log in form.
+if (readLinkError()) {
+  setAuthNotice({
+    mode: 'login',
+    message: 'That link has expired or was already used. To reset your password, tap "Forgot password". To confirm your email, log in and we\'ll send you a new link.',
+    verifyMessage: 'That link has expired or was already used. Tap "Resend email" to get a new one.'
+  })
+  window.history.replaceState({}, '', window.location.pathname)
+}
+
 
 function RootInner() {
   const [session, setSession] = useState(undefined)
@@ -39,6 +52,7 @@ function RootInner() {
     // 1. Get initial session status on mount
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session)
+      if (session) clearPendingVerification()
     })
 
     // 2. Let Supabase handle the incoming recovery URL automatically
@@ -55,6 +69,7 @@ function RootInner() {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
   if (currentSession?.user?.email_confirmed_at) {
     setSession(currentSession)
+    clearPendingVerification()
     posthog.identify(currentSession.user.id, {
       email: currentSession.user.email,
       name: currentSession.user.user_metadata?.display_name || null,

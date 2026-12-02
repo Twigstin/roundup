@@ -1,4 +1,3 @@
-
 import { useState, useEffect } from 'react'
 import { supabase } from '../api/supabase'
 import Spinner from '../components/Spinner'
@@ -8,6 +7,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { notify } from '../lib/notify'
 import { haptic } from '../lib/haptic'
 import { friendlyAuthError } from '../lib/authError'
+import { LEVELS, getFullName, cleanFullName, validateFullName, profileMetadata } from '../lib/profile'
 
 function EditProfile() {
   const { state } = useLocation()
@@ -15,20 +15,20 @@ function EditProfile() {
   const backLabel = state?.from === '/menu' ? 'Menu'
     : state?.from === '/' ? 'Tasks'
     : 'Manage account'
-  const [firstName, setFirstName] = useState('')
-  const [lastName, setLastName] = useState('')
+  const [email, setEmail] = useState('')
+  const [fullName, setFullName] = useState('')
   const [level, setLevel] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  
 
   useEffect(() => {
     const fetchProfile = async () => {
       const { data: { session } } = await supabase.auth.getSession()
       const meta = session?.user?.user_metadata || {}
-      setFirstName(meta.first_name || '')
-      setLastName(meta.last_name || '')
+      setEmail(session?.user?.email || '')
+      // Accounts made before the single name field only have first_name / last_name
+      setFullName(getFullName(meta))
       setLevel(meta.level || '')
       setLoading(false)
     }
@@ -42,42 +42,30 @@ function EditProfile() {
   }, [error])
 
   const handleSave = async () => {
-  const nameRegex = /^[a-zA-Z]+$/
-
-  if (!firstName.trim()) {
-    setError('Please enter your first name')
-    return
-  }
-  if (!nameRegex.test(firstName.trim())) {
-    setError('First name must contain letters only, no spaces or special characters')
-    return
-  }
-  if (lastName.trim() && !nameRegex.test(lastName.trim())) {
-    setError('Last name must contain letters only, no spaces or special characters')
-    return
-  }
-  if (!level) {
-    setError('Please select your level')
-    return
-  }
-
-  setSaving(true)
-  const { error: updateError } = await supabase.auth.updateUser({
-    data: {
-      first_name: firstName.trim(),
-      last_name: lastName.trim(),
-      level
+    const nameError = validateFullName(fullName)
+    if (nameError) {
+      setError(nameError)
+      return
     }
-  })
-  setSaving(false)
+    if (!level) {
+      setError('Please select your level')
+      return
+    }
 
-  if (updateError) {
-    haptic.error()
-    setError(friendlyAuthError(updateError))
-  } else {
-    notify.success('Profile updated')
+    setSaving(true)
+    const { error: updateError } = await supabase.auth.updateUser({
+      data: profileMetadata({ fullName, level })
+    })
+    setSaving(false)
+
+    if (updateError) {
+      haptic.error()
+      setError(friendlyAuthError(updateError))
+    } else {
+      setFullName(cleanFullName(fullName))
+      notify.success('Profile updated')
+    }
   }
-}
 
   if (loading) {
     return (
@@ -101,44 +89,45 @@ function EditProfile() {
         {error && <p className="form-error">{error}</p>}
 
         <div className="form-field">
-          <label className="form-label">First name</label>
+          <label className="form-label" htmlFor="profile-email">Email</label>
           <input
+            id="profile-email"
+            className="form-input form-input-readonly"
+            type="email"
+            value={email}
+            readOnly
+            disabled
+          />
+          <span className="form-hint">This is the email you log in with</span>
+        </div>
+
+        <div className="form-field">
+          <label className="form-label" htmlFor="profile-name">Full name</label>
+          <input
+            id="profile-name"
             className="form-input"
             type="text"
-            placeholder="e.g. Austin"
-            value={firstName}
-            onChange={(e) => setFirstName(e.target.value)}
+            autoComplete="name"
+            autoCapitalize="words"
+            placeholder="e.g. Chioma Okafor"
+            value={fullName}
+            onChange={(e) => setFullName(e.target.value)}
           />
         </div>
 
         <div className="form-field">
-          <label className="form-label">Last name</label>
-          <input
+          <label className="form-label" htmlFor="profile-level">Level</label>
+          <select
+            id="profile-level"
             className="form-input"
-            type="text"
-            placeholder="e.g. Aniobi (optional)"
-            value={lastName}
-            onChange={(e) => setLastName(e.target.value)}
-          />
+            value={level}
+            onChange={(e) => setLevel(e.target.value)}
+          >
+            <option value="">Select your level</option>
+            {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
+          </select>
+          <span className="form-hint">This appears on your profile in the menu</span>
         </div>
-
-        <div className="form-field">
-  <label className="form-label">Level</label>
-  <select
-    className="form-input"
-    value={level}
-    onChange={(e) => setLevel(e.target.value)}
-  >
-    <option value="">Select your level</option>
-    <option value="100L">100L</option>
-    <option value="200L">200L</option>
-    <option value="300L">300L</option>
-    <option value="400L">400L</option>
-    <option value="500L">500L</option>
-    <option value="600L">600L</option>
-  </select>
-  <span className="form-hint">This appears on your profile in the menu</span>
-</div>
 
         <button
           className="btn-primary"

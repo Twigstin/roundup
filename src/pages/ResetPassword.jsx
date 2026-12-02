@@ -1,36 +1,62 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../api/supabase'
 import Spinner from '../components/Spinner'
+import Field from '../components/AuthField'
 import { haptic } from '../lib/haptic'
 import { friendlyAuthError } from '../lib/authError'
+import { setAuthNotice } from '../lib/authNotice'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faLock, faEye, faEyeSlash } from '@fortawesome/free-solid-svg-icons'
+import { faLock, faEye, faEyeSlash, faCheck } from '@fortawesome/free-solid-svg-icons'
 
+const MIN_PASSWORD_LENGTH = 6
+const AUTO_CONTINUE_MS = 2500
+
+// The page people land on after tapping the link in the "reset your password" email.
+// main.jsx shows it when Supabase raises the PASSWORD_RECOVERY event.
 function ResetPassword({ onDone }) {
+  const [accountEmail, setAccountEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [linkExpired, setLinkExpired] = useState(false)
   const [success, setSuccess] = useState(false)
 
   useEffect(() => {
-  if (!error) return
-  const timer = setTimeout(() => setError(''), 4000)
-  return () => clearTimeout(timer)
-}, [error])
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setAccountEmail(session?.user?.email || '')
+    })
+  }, [])
 
-  const handleReset = async () => {
+  useEffect(() => {
+    if (!error) return
+    const timer = setTimeout(() => setError(''), 5000)
+    return () => clearTimeout(timer)
+  }, [error])
+
+  // After success, carry on into the app by themselves (or sooner via the button)
+  useEffect(() => {
+    if (!success) return
+    const timer = setTimeout(() => onDone(), AUTO_CONTINUE_MS)
+    return () => clearTimeout(timer)
+  }, [success])
+
+  const showError = (msg) => {
+    haptic.error()
+    setError(msg)
+  }
+
+  const handleReset = async (e) => {
+    e.preventDefault()
     setError('')
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters')
-      return
+    if (password.length < MIN_PASSWORD_LENGTH) {
+      return showError(`Password must be at least ${MIN_PASSWORD_LENGTH} characters`)
     }
 
     if (password !== confirmPassword) {
-      setError('Passwords do not match')
-      return
+      return showError('Passwords do not match')
     }
 
     setLoading(true)
@@ -38,90 +64,138 @@ function ResetPassword({ onDone }) {
     setLoading(false)
 
     if (error) {
-      haptic.error()
-      setError(friendlyAuthError(error))
+      // The reset session lasts a limited time. If it ran out, the only way forward is a new link.
+      if (/session/i.test(error.message)) {
+        haptic.error()
+        setLinkExpired(true)
+      } else {
+        showError(friendlyAuthError(error))
+      }
     } else {
       haptic.success()
       setSuccess(true)
-      setTimeout(() => onDone(), 2000)
     }
   }
 
-  return (
-    <div className="auth-main-ctn">
-      <div>
-        <div className="about-logo-circle" style={{ margin: 'auto', marginBottom: '20px' }}>
-          <img src='https://aqndgxltxpgovpedspzf.supabase.co/storage/v1/object/public/roundup-images/icon-192.png' style={{ width: "100%", height: "100%", borderRadius: "13px" }} alt="image of roundup official logo"/>
-        </div>
-        <h3 style={{ textAlign: 'center' }}>Create a new password</h3>
+  const handleRequestNewLink = async () => {
+    setAuthNotice({
+      mode: 'forgot',
+      message: 'Your reset link has expired. Enter your email and we\'ll send you a new one.'
+    })
+    await supabase.auth.signOut() // Root switches to the auth screen, which shows the notice
+  }
 
-        {success ? (
-          <p style={{
-            color: '#27500A',
-            background: '#EAF3DE',
-            padding: '10px 12px',
-            borderRadius: '8px',
-            fontSize: '13px',
-            marginTop: '20px',
-            textAlign: 'center'
-          }}>
-            Password updated! Use this new password to log in on any device.
-          </p>
+  const lengthOk = password.length >= MIN_PASSWORD_LENGTH
+  const showMatch = confirmPassword.length > 0
+  const matches = password === confirmPassword
+
+  return (
+    <div className="auth-page">
+      <div className="auth-shell">
+        <div className="about-logo-circle auth-logo">
+          <img
+            src="https://aqndgxltxpgovpedspzf.supabase.co/storage/v1/object/public/roundup-images/icon-192.png"
+            style={{ width: '100%', height: '100%', borderRadius: '13px' }}
+            alt="Roundup logo"
+          />
+        </div>
+
+        {linkExpired ? (
+          <>
+            <h1 className="auth-title bold">Link expired</h1>
+            <p className="auth-subtitle">
+              For your security, reset links only work for a short time.
+            </p>
+            <button type="button" className="auth-submit" onClick={handleRequestNewLink}>
+              Get a new reset link
+            </button>
+          </>
+        ) : success ? (
+          <div className="auth-sent">
+            <div className="auth-sent-icon">
+              <FontAwesomeIcon icon={faCheck} />
+            </div>
+            <h1 className="auth-title bold" style={{ marginBottom: 0 }}>Password updated</h1>
+            <p className="auth-sent-text">
+              You're all set. Use your new password next time you log in.
+            </p>
+            <button type="button" className="auth-submit" onClick={onDone}>
+              Continue to Roundup
+            </button>
+          </div>
         ) : (
           <>
-            {error && (
-              <p style={{
-                color: '#c0392b',
-                background: '#fdf0ef',
-                padding: '10px 12px',
-                borderRadius: '8px',
-                fontSize: '13px',
-                marginBottom: '16px',
-                marginTop: '16px'
-              }}>
-                {error}
-              </p>
-            )}
+            <h1 className="auth-title bold">Create a new password</h1>
+            <p className="auth-subtitle">
+              {accountEmail
+                ? <>For <strong style={{ color: '#111', wordBreak: 'break-all' }}>{accountEmail}</strong></>
+                : "Choose a password you'll remember"}
+            </p>
 
-            <div className="inputs-container" style={{ marginBottom: '12px', marginTop: '20px' }}>
-              <div className="input-wrapper">
-                <FontAwesomeIcon icon={faLock} className="input-icon" />
+            {error && <p className="auth-alert auth-alert-error" role="alert">{error}</p>}
+
+            <form className="auth-form" onSubmit={handleReset}>
+              <Field
+                id="reset-password"
+                label="New password"
+                icon={faLock}
+                hint={
+                  <span className={lengthOk ? 'auth-hint-ok' : ''}>
+                    {lengthOk ? '✓ ' : ''}At least {MIN_PASSWORD_LENGTH} characters
+                  </span>
+                }
+              >
                 <input
+                  id="reset-password"
                   type={showPassword ? 'text' : 'password'}
+                  required
+                  autoFocus
+                  autoComplete="new-password"
                   placeholder="New password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="auth-input"
+                  className="auth-field-input auth-field-input-eye"
                 />
-                <FontAwesomeIcon
-                  icon={showPassword ? faEyeSlash : faEye}
-                  className="input-icon-right"
-                  onClick={() => setShowPassword(!showPassword)}
-                />
-              </div>
+                <button
+                  type="button"
+                  className="auth-eye"
+                  onClick={() => setShowPassword(s => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <FontAwesomeIcon icon={showPassword ? faEyeSlash : faEye} />
+                </button>
+              </Field>
 
-              <div className="input-wrapper">
-                <FontAwesomeIcon icon={faLock} className="input-icon" />
+              <Field
+                id="reset-confirm"
+                label="Confirm new password"
+                icon={faLock}
+                hint={showMatch
+                  ? <span className={matches ? 'auth-hint-ok' : 'auth-hint-bad'}>
+                      {matches ? '✓ Passwords match' : "Passwords don't match yet"}
+                    </span>
+                  : undefined}
+              >
                 <input
+                  id="reset-confirm"
                   type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="new-password"
                   placeholder="Confirm new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="auth-input"
+                  className="auth-field-input"
                 />
-              </div>
-            </div>
+              </Field>
 
-            <div className="auth-form-submit-btn">
-              <button className="bttn" onClick={handleReset} disabled={loading}>
+              <button className="auth-submit" type="submit" disabled={loading}>
                 {loading ? (
                   <>
-                    <Spinner size={14} />
-                    <span style={{ marginLeft: '10px' }}>Updating...</span>
+                    <Spinner size={14} /><span>Updating...</span>
                   </>
                 ) : 'Update password'}
               </button>
-            </div>
+            </form>
           </>
         )}
       </div>

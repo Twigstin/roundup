@@ -4,9 +4,9 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowRight, faArrowLeft } from '@fortawesome/free-solid-svg-icons'
 import Tour from './Tour'
 
-const TOTAL_SLIDES = 5 // intro, classlist, courses, profile, task
+const TOTAL_SLIDES = 4 // intro, classlist, courses, task
 
-function OnboardingCarousel({ hasClassList, hasCourses, hasTasks, profileComplete }) {
+function OnboardingCarousel({ hasClassList, hasCourses, hasTasks }) {
   const navigate = useNavigate()
 
   const introTourSteps = [
@@ -15,8 +15,9 @@ function OnboardingCarousel({ hasClassList, hasCourses, hasTasks, profileComplet
 ]
 
   const [slideIndex, setSlideIndex] = useState(() => {
-    const saved = localStorage.getItem('roundup_onboarding_slide')
-    return saved ? parseInt(saved, 10) : 0
+    const saved = parseInt(localStorage.getItem('roundup_onboarding_slide'), 10)
+    // Clamp: people mid-onboarding may have saved an index from when there were 5 slides
+    return Number.isNaN(saved) ? 0 : Math.min(Math.max(saved, 0), TOTAL_SLIDES - 1)
   })
 
   useEffect(() => {
@@ -29,14 +30,6 @@ function OnboardingCarousel({ hasClassList, hasCourses, hasTasks, profileComplet
   const goNext = () => setSlideIndex(i => Math.min(i + 1, TOTAL_SLIDES - 1))
   const goBack = () => setSlideIndex(i => Math.max(i - 1, 0))
 
-  const handleProfileChoice = (setup) => {
-    if (setup) {
-      navigate('/account/profile', { state: { from: '/' } })
-      return
-    }
-    goNext()
-  }
-
   useEffect(() => {
     if (!trackRef.current) return
     const activeSlide = trackRef.current.children[slideIndex]
@@ -45,8 +38,8 @@ function OnboardingCarousel({ hasClassList, hasCourses, hasTasks, profileComplet
 
 
   const StepProgress = ({ current }) => {
-    const labels = ['Class list', 'Courses', 'Profile', 'Task']
-    const doneFlags = [hasClassList, hasCourses, profileComplete, hasTasks]
+    const labels = ['Class list', 'Courses', 'Task']
+    const doneFlags = [hasClassList, hasCourses, hasTasks]
 
     return (
       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px' }}>
@@ -144,33 +137,9 @@ function OnboardingCarousel({ hasClassList, hasCourses, hasTasks, profileComplet
   </div>
 </div>
 
-          {/* Profile */}
-          <div className="onboarding-slide">
-  <StepProgress current={2} />
-  <p className="onboarding-title bold">
-    {profileComplete ? 'Profile set up ✓' : 'Set up your profile'}
-  </p>
-  <p className="onboarding-subtitle" style={{ marginBottom: '20px', lineHeight: '20px' }}>
-    {profileComplete
-      ? "You're all set. Tap Next to continue."
-      : 'Add your name and level so Roundup feels more personal. It takes just a few seconds.'}
-  </p>
-  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-    <button className="btn-primary" onClick={goBack}><FontAwesomeIcon icon={faArrowLeft} style={{ fontSize: '10px', marginRight: '4px' }} />Back</button>
-    {profileComplete ? (
-      <button className="btn-primary" onClick={goNext}>Next<FontAwesomeIcon icon={faArrowRight} style={{ fontSize: '10px', marginLeft: '4px' }} /></button>
-    ) : (
-      <div style={{ display: 'flex', gap: '8px' }}>
-        <button className="btn-secondary" onClick={() => handleProfileChoice(false)}>Skip</button>
-        <button className="btn-primary" onClick={() => handleProfileChoice(true)}>Set up</button>
-      </div>
-    )}
-  </div>
-</div>
-
           {/* Create task */}
           <div className="onboarding-slide">
-  <StepProgress current={3} />
+  <StepProgress current={2} />
   <p className="onboarding-title bold">
     {hasTasks ? "You're all set! ✓" : 'Create your first task'}
   </p>
@@ -198,4 +167,4 @@ function OnboardingCarousel({ hasClassList, hasCourses, hasTasks, profileComplet
   )
 }
 
-export default OnboardingCarousel
+export default OnboardingCarousel

@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Spinner from '../components/Spinner'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faChevronRight, faUserPlus, faCircleInfo, faArrowRight, faCirclePlay, faHeadset, faPeopleGroup, faRightFromBracket, faUserCog, faMobileScreenButton } from '@fortawesome/free-solid-svg-icons'
+import { faChevronRight, faUserPlus, faCircleInfo, faArrowRight, faCirclePlay, faHeadset, faPeopleGroup, faRightFromBracket, faUserCog, faMobileScreenButton, faWaveSquare } from '@fortawesome/free-solid-svg-icons'
 import Tour from '../components/Tour'
 import ConfirmModal from '../components/ConfirmModal'
 import { notify } from '../lib/notify'
@@ -55,6 +55,17 @@ function Menu() {
       notify.error("Couldn't log out. Please try again.")
     }
     setLoggingOut(false)
+  }
+
+  // Lets people (and you) check whether the phone itself vibrates, separate from the app's own feedback
+  const handleTestVibration = () => {
+    const accepted = haptic.test()
+    notify.info(
+      accepted
+        ? "Did you feel that? If not, check silent mode, Do Not Disturb and battery saver on your phone."
+        : "This browser blocked vibration. Use Chrome on Android and tap the screen first.",
+      { duration: 6000 }
+    )
   }
 
   const toggleHaptics = () => {
@@ -220,6 +231,17 @@ function Menu() {
                 <span className="menu-switch-knob" />
               </button>
             </div>
+            {hapticsOn && (
+              <div className="menu-list-item" onClick={handleTestVibration}>
+                <span className="menu-list-item-label">
+                  <span style={{ marginRight: '10px' }}>
+                    <FontAwesomeIcon icon={faWaveSquare} style={{ color: '#111' }} />
+                  </span>
+                  Test vibration
+                </span>
+                <span className="menu-setup-arrow">Try it</span>
+              </div>
+            )}
           </div>
         </div>
       )}
