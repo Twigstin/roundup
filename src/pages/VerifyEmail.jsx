@@ -164,7 +164,7 @@ function VerifyEmail({ kind, email, password, notice, initialCooldown = 0, onCha
             >
               {checking ? (
                 <>
-                  <Spinner size={14} /><span>Checking...</span>
+                  <Spinner size={14} /><span style={{ marginLeft: '10px' }}>Checking...</span>
                 </>
               ) : password ? "I've confirmed my email" : "I've confirmed, log me in"}
             </button>
