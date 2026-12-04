@@ -183,6 +183,18 @@ useEffect(() => {
     return
   }
 
+  // The first task completes onboarding. Don't wait for the Dashboard to notice it, because
+  // people go straight to the task page and other screens read this flag in the meantime.
+  // Not critical, so a failure here must never undo a task that was created fine.
+  try {
+    const { data: { session } } = await supabase.auth.getSession()
+    if (session && !session.user?.user_metadata?.onboarding_complete) {
+      await supabase.auth.updateUser({ data: { onboarding_complete: true } })
+    }
+  } catch (e) {
+    console.error('Could not mark onboarding complete:', e)
+  }
+
   // The Toaster sits above the router, so this toast survives the navigation
   notify.success('Task created')
   navigate(`/tasks/${newTask.id}`, { state: { task: newTask } })

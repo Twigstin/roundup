@@ -106,16 +106,19 @@ useEffect(() => {
   checkOnboarding()
 }, [])
 
+// Only when they arrived from the setup guide (it passes state.from = '/'), not on every
+// visit while onboarding happens to be incomplete
+const cameFromOnboarding = state?.from === '/' && onboardingActive
+
 useEffect(() => {
-  if (!onboardingActive || activeTab !== 'courses') return
-  if (courses.length === 0) {
+  if (!cameFromOnboarding || activeTab !== 'courses' || courses.length === 0) {
     setShowCoursesOnboardingBanner(false)
     return
   }
   const currentSig = buildRecordSignature(courses, ['id', 'name'])
   const dismissedSig = sessionStorage.getItem('onboarding_dismissed_courses_sig')
   setShowCoursesOnboardingBanner(currentSig !== dismissedSig)
-}, [courses, onboardingActive, activeTab])
+}, [courses, cameFromOnboarding, activeTab])
 
 
 

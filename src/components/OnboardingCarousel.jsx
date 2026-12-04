@@ -130,7 +130,7 @@ function OnboardingCarousel({ hasClassList, hasCourses, hasTasks }) {
     {hasCourses ? (
       <button className="btn-primary" onClick={goNext}>Next<FontAwesomeIcon icon={faArrowRight} style={{ fontSize: '10px', marginLeft: '4px' }} /></button>
     ) : (
-      <button className="btn-primary" onClick={() => navigate('/roster?tab=courses')}>
+      <button className="btn-primary" onClick={() => navigate('/roster?tab=courses', { state: { from: '/' } })}>
         Add courses<FontAwesomeIcon icon={faArrowRight} style={{ fontSize: '10px', marginLeft: '4px' }} />
       </button>
     )}

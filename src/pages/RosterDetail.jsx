@@ -118,16 +118,18 @@ function RosterDetail() {
     checkOnboarding()
   }, [])
 
+  // The "Yes, continue" banner exists to send people back to the setup guide, so it only
+  // makes sense when they actually arrived from it (cameFromOnboarding), not on every visit
+  // while onboarding happens to be incomplete.
   useEffect(() => {
-    if (!onboardingActive) return
-    if (students.length === 0) {
+    if (!cameFromOnboarding || students.length === 0) {
       setShowStudentsOnboardingBanner(false)
       return
     }
     const currentSig = buildRecordSignature(students, ['id', 'name', 'reg_number'])
     const dismissedSig = sessionStorage.getItem('onboarding_dismissed_students_sig')
     setShowStudentsOnboardingBanner(currentSig !== dismissedSig)
-  }, [students, onboardingActive])
+  }, [students, cameFromOnboarding])
 
   useEffect(() => {
     if (!error) return
